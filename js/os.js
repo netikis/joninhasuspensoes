@@ -882,6 +882,10 @@ document.getElementById('btnAddItem').addEventListener('click', function () {
         document.getElementById('itemValor').value = '';
         if (document.getElementById('itemQtd')) document.getElementById('itemQtd').value = '1';
         produtoOsSelecionado = null;
+        var pecaFEd = document.getElementById('pecaFuncId');
+        if (pecaFEd) pecaFEd.value = '';
+        var pecaTEd = document.getElementById('pecaTipoComissao');
+        if (pecaTEd) pecaTEd.value = '';
         if (typeof atualizarPreviewComissaoPeca === 'function') atualizarPreviewComissaoPeca();
         renderItens();
         toast(itemEd.comissaoValor > 0.009
@@ -915,6 +919,11 @@ document.getElementById('btnAddItem').addEventListener('click', function () {
         document.getElementById('itemCusto').value = '';
         document.getElementById('itemValor').value = '';
         if (document.getElementById('itemQtd')) document.getElementById('itemQtd').value = '1';
+        var pecaFQty = document.getElementById('pecaFuncId');
+        if (pecaFQty) pecaFQty.value = '';
+        var pecaTQty = document.getElementById('pecaTipoComissao');
+        if (pecaTQty) pecaTQty.value = '';
+        if (typeof atualizarPreviewComissaoPeca === 'function') atualizarPreviewComissaoPeca();
         toast('Quantidade da peça atualizada.');
         return;
     }
@@ -939,6 +948,10 @@ document.getElementById('btnAddItem').addEventListener('click', function () {
     document.getElementById('itemValor').value = '';
     if (document.getElementById('itemQtd')) document.getElementById('itemQtd').value = '1';
     produtoOsSelecionado = null;
+    var pecaFAdd = document.getElementById('pecaFuncId');
+    if (pecaFAdd) pecaFAdd.value = '';
+    var pecaTAdd = document.getElementById('pecaTipoComissao');
+    if (pecaTAdd) pecaTAdd.value = '';
     if (typeof atualizarPreviewComissaoPeca === 'function') atualizarPreviewComissaoPeca();
     renderItens();
     try { document.getElementById('itemDesc').focus(); } catch (eFocoPeca) { /* ok */ }
@@ -1264,7 +1277,25 @@ function limparAtendimento() {
     atualizarPlaca();
     atualizarStatusClienteAt();
     atualizarCampoAgendamentoUI();
-    preencherSelectMaoFunc();
+    zerarCamposComissaoOs();
+}
+
+function zerarCamposComissaoOs() {
+    if (typeof preencherSelectMaoFunc === 'function') preencherSelectMaoFunc(false);
+    var maoF = document.getElementById('maoFuncId');
+    if (maoF) maoF.value = '';
+    var pecaF = document.getElementById('pecaFuncId');
+    if (pecaF) pecaF.value = '';
+    var pecaT = document.getElementById('pecaTipoComissao');
+    if (pecaT) pecaT.value = '';
+    var maoT = document.getElementById('maoTipoComissao');
+    if (maoT) maoT.value = 'servico';
+    var maoDesc = document.getElementById('maoDesc');
+    if (maoDesc) maoDesc.value = '';
+    var maoValor = document.getElementById('maoValor');
+    if (maoValor) maoValor.value = '';
+    if (typeof atualizarPreviewComissaoMao === 'function') atualizarPreviewComissaoMao();
+    if (typeof atualizarPreviewComissaoPeca === 'function') atualizarPreviewComissaoPeca();
 }
 
 document.querySelectorAll('.js-nova-os').forEach(function (btnN) {
@@ -1598,7 +1629,7 @@ function editarAtendimento(id, placaHint) {
     var diagEl = document.getElementById('atDiagnostico');
     if (diagEl) diagEl.value = a.diagnostico || '';
     document.getElementById('atServicos').value = a.servicos || '';
-    preencherSelectMaoFunc();
+    zerarCamposComissaoOs();
     cancelarEdicaoItemOs();
     itensTemp = (a.itens || []).map(function (it) {
         var fid = it.funcionarioId || '';

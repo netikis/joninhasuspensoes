@@ -759,7 +759,7 @@ function listarFuncionariosParaSelect(soAtivos) {
 }
 window.listarFuncionariosParaSelect = listarFuncionariosParaSelect;
 
-function preencherSelectMaoFunc() {
+function preencherSelectMaoFunc(manterSelecao) {
     var funcs = [];
     try {
         funcs = listarFuncionariosParaSelect(true);
@@ -774,7 +774,9 @@ function preencherSelectMaoFunc() {
         if (!sel) return;
         var cur = sel.value;
         sel.innerHTML = first + opts;
-        if (cur && funcs.some(function (f) { return String(f.id) === String(cur); })) sel.value = cur;
+        if (manterSelecao !== false && cur && funcs.some(function (f) { return String(f.id) === String(cur); })) {
+            sel.value = cur;
+        }
     }
     preencher('maoFuncId', '<option value="">— sem funcionário —</option>');
     preencher('pecaFuncId', '<option value="">— sem comissão —</option>');
