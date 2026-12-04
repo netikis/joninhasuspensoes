@@ -82,6 +82,10 @@ document.addEventListener('input', function (e) {
     var el = e.target;
     if (!el || !el.classList || !el.classList.contains('cad-maiusculo')) return;
     if (el.tagName !== 'INPUT' && el.tagName !== 'TEXTAREA') return;
+    if (e.isComposing) return;
+    var tipo = String(e.inputType || '');
+    /* Sugestão do teclado do celular: não reescrever agora, senão a palavra some. */
+    if (tipo === 'insertReplacementText' || tipo === 'insertCompositionText') return;
     var start = el.selectionStart;
     var end = el.selectionEnd;
     var up = typeof textoMaiusculoCadastro === 'function'
@@ -92,6 +96,16 @@ document.addEventListener('input', function (e) {
     if (typeof start === 'number') {
         try { el.setSelectionRange(start, end); } catch (err) { /* ok */ }
     }
+});
+
+document.addEventListener('focusout', function (e) {
+    var el = e.target;
+    if (!el || !el.classList || !el.classList.contains('cad-maiusculo')) return;
+    if (el.tagName !== 'INPUT' && el.tagName !== 'TEXTAREA') return;
+    var up = typeof textoMaiusculoCadastro === 'function'
+        ? textoMaiusculoCadastro(el.value)
+        : String(el.value || '').toLocaleUpperCase('pt-BR');
+    if (el.value !== up) el.value = up;
 });
 
 

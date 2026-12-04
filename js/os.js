@@ -2316,3 +2316,178 @@ function rotuloPrecoCatalogo(custo, venda) {
     });
 })();
 
+var CAMPOS_COMPLETAR_FRASE = {
+    itemDesc: 1,
+    itemAplicacao: 1,
+    maoDesc: 1,
+    atDiagnostico: 1,
+    atServicos: 1,
+    atCarro: 1,
+    vdAvNome: 1,
+    vdProdBusca: 1,
+    vdProdAplicacao: 1,
+    vdMaoDesc: 1,
+    prodNome: 1,
+    prodDescricao: 1
+};
+
+function listarFrasesCompletar() {
+    var agora = Date.now();
+    if (window._frasesCompletar && agora - (window._frasesCompletarEm || 0) < 5000) {
+        return window._frasesCompletar;
+    }
+    var mapa = {};
+    function add(txt, peso) {
+        var s = typeof textoMaiusculoSalvar === 'function'
+            ? textoMaiusculoSalvar(txt)
+            : String(txt || '').trim();
+        if (s.length < 3) return;
+        var k = textoBuscaNormCat(s);
+        if (!k || k.length < 3) return;
+        if (!mapa[k]) mapa[k] = { texto: s, n: 0 };
+        mapa[k].n += peso || 1;
+    }
+    [
+        'AMORTECEDOR REMANUFATURADO',
+        'AMORTECEDOR DIANTEIRO',
+        'AMORTECEDOR TRASEIRO',
+        'AMORTECEDOR ORIGINAL',
+        'TROCA DE AMORTECEDOR',
+        'ALINHAMENTO',
+        'ALINHAMENTO E BALANCEAMENTO',
+        'BOLSA DE AR',
+        'KIT AMORTECEDOR',
+        'BATENTE',
+        'COXIM',
+        'BIELETA',
+        'PIVÔ',
+        'BANDEJA',
+        'MOLA'
+    ].forEach(function (s) { add(s, 1); });
+    var db = {};
+    try { db = typeof carregar === 'function' ? carregar() : {}; } catch (eDb) { db = {}; }
+    (db.produtos || []).forEach(function (p) {
+        if (!p) return;
+        add(p.nome, 3);
+        add(descricaoPecaDe(p), 2);
+    });
+    (db.atendimentos || []).forEach(function (a) {
+        if (!a) return;
+        add(a.carro, 1);
+        add(a.servicos, 1);
+        (a.itens || []).forEach(function (it) {
+            if (!it) return;
+            add(it.desc, 4);
+            add(it.aplicacao, 2);
+        });
+    });
+    (db.orcamentos || []).forEach(function (o) {
+        (o && o.itens || []).forEach(function (it) {
+            if (!it) return;
+            add(it.desc || it.nome, 3);
+            add(it.aplicacao, 2);
+        });
+    });
+    window._frasesCompletar = Object.keys(mapa).map(function (k) { return mapa[k]; });
+    window._frasesCompletarEm = agora;
+    return window._frasesCompletar;
+}
+
+function sugerirFrasesCompletar(q) {
+    var nq = textoBuscaNormCat(q);
+    if (nq.length < 2) return [];
+    var partesQ = nq.split(' ').filter(Boolean);
+    return listarFrasesCompletar().filter(function (f) {
+        var h = textoBuscaNormCat(f.texto);
+        if (!h || h === nq) return false;
+        if (h.indexOf(nq) === 0) return true;
+        var partesH = h.split(' ');
+        if (partesQ.length > partesH.length) return false;
+        var i;
+        for (i = 0; i < partesQ.length - 1; i++) {
+            if (partesH[i] !== partesQ[i]) return false;
+        }
+        var ult = partesQ[partesQ.length - 1];
+        var palavra = partesH[partesQ.length - 1] || '';
+        return palavra.indexOf(ult) === 0 && palavra !== ult;
+    }).sort(function (a, b) {
+        var ha = textoBuscaNormCat(a.texto).indexOf(nq) === 0 ? 0 : 1;
+        var hb = textoBuscaNormCat(b.texto).indexOf(nq) === 0 ? 0 : 1;
+        if (ha !== hb) return ha - hb;
+        if (a.n !== b.n) return b.n - a.n;
+        return a.texto.length - b.texto.length;
+    }).slice(0, 4);
+}
+
+function posicionarBarraCompletar() {
+    var bar = document.getElementById('barraCompletarTexto');
+    if (!bar || bar.hidden) return;
+    var vv = window.visualViewport;
+    var bottom = 0;
+    if (vv) bottom = Math.max(0, window.innerHeight - vv.height - vv.offsetTop);
+    bar.style.bottom = bottom + 'px';
+}
+
+function esconderBarraCompletar() {
+    var bar = document.getElementById('barraCompletarTexto');
+    if (!bar) return;
+    bar.hidden = true;
+    bar.innerHTML = '';
+}
+
+function atualizarBarraCompletar(el) {
+    var bar = document.getElementById('barraCompletarTexto');
+    if (!bar) return;
+    if (!el || !CAMPOS_COMPLETAR_FRASE[el.id]) {
+        esconderBarraCompletar();
+        return;
+    }
+    var frases = sugerirFrasesCompletar(el.value || '');
+    if (!frases.length) {
+        esconderBarraCompletar();
+        return;
+    }
+    bar.innerHTML = frases.map(function (f, i) {
+        return '<button type="button" data-completa-i="' + i + '">' + esc(f.texto) + '</button>';
+    }).join('');
+    bar.hidden = false;
+    posicionarBarraCompletar();
+    bar.querySelectorAll('button').forEach(function (btn) {
+        btn.addEventListener('pointerdown', function (e) {
+            e.preventDefault();
+            var frase = frases[Number(btn.getAttribute('data-completa-i'))];
+            if (!frase) return;
+            el.value = frase.texto;
+            try {
+                el.focus();
+                el.setSelectionRange(el.value.length, el.value.length);
+            } catch (eF) { /* ok */ }
+            el.dispatchEvent(new Event('input', { bubbles: true }));
+            atualizarBarraCompletar(el);
+        });
+    });
+}
+
+(function ligarBarraCompletarTexto() {
+    document.addEventListener('focusin', function (e) {
+        if (e.target && CAMPOS_COMPLETAR_FRASE[e.target.id]) atualizarBarraCompletar(e.target);
+    });
+    document.addEventListener('input', function (e) {
+        if (e.target && CAMPOS_COMPLETAR_FRASE[e.target.id]) atualizarBarraCompletar(e.target);
+    });
+    document.addEventListener('focusout', function (e) {
+        if (!e.target || !CAMPOS_COMPLETAR_FRASE[e.target.id]) return;
+        setTimeout(function () {
+            var ativo = document.activeElement;
+            if (ativo && CAMPOS_COMPLETAR_FRASE[ativo.id]) return;
+            var bar = document.getElementById('barraCompletarTexto');
+            if (bar && bar.contains(ativo)) return;
+            esconderBarraCompletar();
+        }, 180);
+    });
+    if (window.visualViewport) {
+        window.visualViewport.addEventListener('resize', posicionarBarraCompletar);
+        window.visualViewport.addEventListener('scroll', posicionarBarraCompletar);
+    }
+})();
+
