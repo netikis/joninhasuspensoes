@@ -1368,6 +1368,13 @@
         #painelHistorico td.hist-total-hold {
             text-decoration: none;
         }
+        #painelHistorico .hist-item-busca {
+            margin-top: 3px;
+            font-size: 0.72rem;
+            font-weight: 700;
+            color: #14532d;
+            line-height: 1.25;
+        }
         #painelHistorico tr.hist-linha-hold {
             cursor: context-menu;
             user-select: none;

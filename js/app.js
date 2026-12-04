@@ -4279,6 +4279,31 @@ function excluirDocumentoVenda(id) {
     if (typeof atualizarKPIs === 'function') atualizarKPIs(db2);
 }
 
+function textoItensParaBusca(itens) {
+    return (itens || []).map(function (it) {
+        if (!it) return '';
+        var rotulo = typeof rotuloLinhaPeca === 'function' ? rotuloLinhaPeca(it) : '';
+        return [rotulo, it.desc, it.nome, it.aplicacao, it.descricao, it.produtoNome].join(' ');
+    }).join(' ');
+}
+
+function htmlItensQueBatemBusca(itens, q) {
+    if (!q) return '';
+    var hits = [];
+    (itens || []).forEach(function (it) {
+        if (!it) return;
+        var rotulo = (typeof rotuloLinhaPeca === 'function' ? rotuloLinhaPeca(it) : '') || it.desc || it.nome || '';
+        var blob = [rotulo, it.desc, it.nome, it.aplicacao, it.descricao, it.produtoNome].join(' ').toLowerCase();
+        if (blob.indexOf(q) < 0) return;
+        var ja = hits.some(function (h) { return h.toLowerCase() === String(rotulo).toLowerCase(); });
+        if (!ja && String(rotulo).trim()) hits.push(String(rotulo).trim());
+    });
+    if (!hits.length) return '';
+    var txt = hits.slice(0, 3).join(' · ');
+    if (hits.length > 3) txt += ' · +' + (hits.length - 3);
+    return '<div class="hist-item-busca">' + esc(txt) + '</div>';
+}
+
 function renderHistorico() {
     ligarCliquesEngrenagemGlobal();
     sincronizarAssinaturasNoDb();
@@ -4287,7 +4312,7 @@ function renderHistorico() {
     var listaOs = db.atendimentos.slice().filter(function (a) {
         if (!q) return true;
         var nome = nomeAtendimento(db, a);
-        return [nome, a.carro, a.placa, a.status, a.servicos, a.agendadoPara, fmtData(a.agendadoPara)]
+        return [nome, a.carro, a.placa, a.status, a.servicos, a.diagnostico, a.agendadoPara, fmtData(a.agendadoPara), textoItensParaBusca(a.itens)]
             .join(' ').toLowerCase().indexOf(q) > -1;
     }).sort(function (a, b) {
         var aAg = (a.status || '') === 'Agendado' ? 0 : 1;
@@ -4301,7 +4326,7 @@ function renderHistorico() {
     var listaVendas = (db.orcamentos || []).filter(function (o) {
         if (!o) return false;
         if (!q) return true;
-        return [o.clienteNome, o.placa, o.numero, o.tipo, o.descricao, o.statusPagamento, 'venda']
+        return [o.clienteNome, o.placa, o.numero, o.carro, o.tipo, o.descricao, o.statusPagamento, 'venda', textoItensParaBusca(o.itens)]
             .join(' ').toLowerCase().indexOf(q) > -1;
     }).sort(function (a, b) {
         return String(b.dataEmissao || b.criadoEm || '').localeCompare(String(a.dataEmissao || a.criadoEm || ''));
@@ -4422,7 +4447,7 @@ function renderHistorico() {
             (ehAgendado ? '<div style="font-size:0.68rem;color:#f1c40f;font-weight:700">agendado</div>' : '') +
             (!ehAgendado ? htmlNotaDatasOs(a, dataLinhaOs) : '') +
             '</td>' +
-            '<td style="color:#fff;font-weight:800">' + badgeAg + esc(nome) + tagAvulso + badgeAssinatura(a) + badgePago + '</td>' +
+            '<td style="color:#fff;font-weight:800">' + badgeAg + esc(nome) + tagAvulso + badgeAssinatura(a) + badgePago + htmlItensQueBatemBusca(a.itens, q) + '</td>' +
             '<td style="color:#fff;font-weight:600">' + esc(a.carro || '—') + '</td>' +
             '<td style="color:#fff;font-weight:700">' + esc(a.placa || '—') + '</td>' +
             '<td class="hist-total-hold" data-hist-kind="os" data-hist-id="' + esc(a.id) + '" style="color:#fff;font-weight:700">' + moeda(a.total) + '</td>' +
@@ -4449,7 +4474,7 @@ function renderHistorico() {
             '<td style="color:#fff;font-weight:600">' + esc(fmtData(o.dataEmissao || o.criadoEm)) + '</td>' +
             '<td style="color:#fff;font-weight:800">' + esc(nomeV) +
             ' <span style="font-size:0.68rem;font-weight:700;color:#f1c40f">' + esc(tipoLbl) + '</span>' +
-            badgePagoV +
+            badgePagoV + htmlItensQueBatemBusca(o.itens, q) +
             '</td>' +
             '<td style="color:#fff;font-weight:600">' + esc(nro) + '</td>' +
             '<td style="color:#fff;font-weight:700">' + esc(o.placa || '—') + '</td>' +
