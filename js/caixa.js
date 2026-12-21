@@ -74,6 +74,7 @@ function renderResumoCaixaHoje() {
     }
 
     (db.caixa || []).forEach(function (x) {
+        if (typeof lancamentoAtivoNoCaixa === 'function' && !lancamentoAtivoNoCaixa(x)) return;
         if (!noCaixaAberto(x)) return;
         var valor = Number(x.valor) || 0;
         if (x.tipo === 'saida') {
@@ -87,6 +88,7 @@ function renderResumoCaixaHoje() {
         else addEntrada(resumo, forma, valor, '💰');
     });
     (db.caixaBanco || []).forEach(function (x) {
+        if (typeof lancamentoAtivoNoCaixa === 'function' && !lancamentoAtivoNoCaixa(x)) return;
         if (!noCaixaAberto(x)) return;
         var valor = Number(x.valor) || 0;
         if (x.tipo === 'saida') {
@@ -186,13 +188,17 @@ function salvarCaixaConfigOficial(cfg) {
 }
 
 function somarLista(lista, tipo) {
-    return (lista || []).filter(function (x) { return x.tipo === tipo; })
-        .reduce(function (s, x) { return s + (Number(x.valor) || 0); }, 0);
+    return (lista || []).filter(function (x) {
+        if (!x || x.tipo !== tipo) return false;
+        if (typeof lancamentoAtivoNoCaixa === 'function' && !lancamentoAtivoNoCaixa(x)) return false;
+        return true;
+    }).reduce(function (s, x) { return s + (Number(x.valor) || 0); }, 0);
 }
 
 function somarListaPeriodo(lista, tipo, ini, fim) {
     return (lista || []).filter(function (x) {
         if (!x || x.tipo !== tipo) return false;
+        if (typeof lancamentoAtivoNoCaixa === 'function' && !lancamentoAtivoNoCaixa(x)) return false;
         var d = String(x.criadoEm || '').slice(0, 10);
         if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) return false;
         if (ini && d < ini) return false;
@@ -232,6 +238,7 @@ function ultimoDiaMesAnteriorISO(hoje) {
 function somarListaPeriodoFiltro(lista, tipo, ini, fim, pred) {
     return (lista || []).filter(function (x) {
         if (!x || x.tipo !== tipo) return false;
+        if (typeof lancamentoAtivoNoCaixa === 'function' && !lancamentoAtivoNoCaixa(x)) return false;
         var d = dataCaixaISO(x);
         if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) return false;
         if (ini && d < ini) return false;
@@ -832,69 +839,195 @@ function blindarCaixaContraOsBloqueadas(db) {
     db.caixaBanco = filtrar(db.caixaBanco, 'caixaBanco');
 }
 
+function quemOperadorCaixa() {
+    try {
+        if (typeof sessaoFuncionarioId !== 'undefined' && sessaoFuncionarioId) {
+            return 'funcionario:' + sessaoFuncionarioId;
+        }
+        var em = localStorage.getItem(typeof LOGIN_EMAIL_KEY !== 'undefined' ? LOGIN_EMAIL_KEY : 'joninha_suspensoes_login_email');
+        if (em) return em;
+    } catch (eQ) { /* ok */ }
+    return 'operador';
+}
+
+function pedirMotivoEstorno(texto) {
+    var motivo = prompt(texto + '\nInforme o motivo:');
+    if (motivo === null) return '';
+    motivo = String(motivo || '').trim();
+    if (!motivo) {
+        alert('Informe o motivo para continuar.');
+        return '';
+    }
+    return motivo;
+}
+
+function estadoCaixaDoLancamento(idLanc) {
+    var id = String(idLanc || '');
+    var main = carregarMain();
+    var noMain = (main.caixa || []).concat(main.caixaBanco || []).some(function (x) { return x && String(x.id) === id; });
+    if (noMain) return { onde: 'main', main: main, caixaDb: main };
+    var interno = typeof carregarInternoRaw === 'function' ? carregarInternoRaw() : null;
+    if (interno && (interno.caixa || []).concat(interno.caixaBanco || []).some(function (x) { return x && String(x.id) === id; })) {
+        return { onde: 'interno', main: main, caixaDb: interno };
+    }
+    return null;
+}
+
 function excluirLancamentoCaixaBalcao(idLanc, atendimentoIdHint) {
-    var db = carregarMain();
     var idEx = String(idLanc || '').trim();
-    var atId = String(atendimentoIdHint || '').trim();
-    var removidos = [];
-
-    function coletar(lista, nomeLista) {
-        return (lista || []).filter(function (x) {
-            if (!x) return false;
-            var mesmoId = idEx && String(x.id) === idEx;
-            var mesmaOs = atId && x.atendimentoId && String(x.atendimentoId) === atId;
-            if (mesmoId || mesmaOs) {
-                removidos.push({ id: x.id, atendimentoId: x.atendimentoId, lista: nomeLista });
-                return false;
-            }
-            return true;
-        });
-    }
-
-    /* Se não achou pelo hint, tenta descobrir a OS pelo id do lançamento */
-    if (!atId && idEx) {
-        var achado = (db.caixa || []).concat(db.caixaBanco || []).find(function (x) {
-            return x && String(x.id) === idEx;
-        });
-        if (achado && achado.atendimentoId) atId = String(achado.atendimentoId);
-    }
-
-    db.caixa = coletar(db.caixa, 'caixa');
-    db.caixaBanco = coletar(db.caixaBanco, 'caixaBanco');
-
-    if (!removidos.length && idEx) {
-        /* fallback: remove só pelo id em qualquer lista */
-        db.caixa = (db.caixa || []).filter(function (x) {
-            if (x && String(x.id) === idEx) {
-                removidos.push({ id: x.id, atendimentoId: x.atendimentoId, lista: 'caixa' });
-                return false;
-            }
-            return true;
-        });
-        db.caixaBanco = (db.caixaBanco || []).filter(function (x) {
-            if (x && String(x.id) === idEx) {
-                removidos.push({ id: x.id, atendimentoId: x.atendimentoId, lista: 'caixaBanco' });
-                return false;
-            }
-            return true;
-        });
-    }
-
-    if (!removidos.length) {
+    var pack = estadoCaixaDoLancamento(idEx);
+    if (!pack) {
         toast('Não encontrei esse lançamento para excluir.');
         return false;
     }
-
-    removidos.forEach(function (r) {
-        if (r.lista === 'caixaBanco') marcarExcluido(db, 'caixaBanco', r.id);
-        else marcarExcluido(db, 'caixa', r.id);
-        if (r.atendimentoId) bloquearOsNoCaixa(db, r.atendimentoId);
+    var lanc = (pack.caixaDb.caixa || []).concat(pack.caixaDb.caixaBanco || []).find(function (x) {
+        return x && String(x.id) === idEx;
     });
-    if (atId) bloquearOsNoCaixa(db, atId);
-
-    salvarMain(db);
+    if (!lanc) {
+        toast('Não encontrei esse lançamento para excluir.');
+        return false;
+    }
+    var ligado = !!(lanc.atendimentoId || lanc.vendaId || atendimentoIdHint);
+    if (!ligado) {
+        pack.caixaDb.caixa = (pack.caixaDb.caixa || []).filter(function (x) { return !x || String(x.id) !== idEx; });
+        pack.caixaDb.caixaBanco = (pack.caixaDb.caixaBanco || []).filter(function (x) { return !x || String(x.id) !== idEx; });
+        if (pack.onde === 'interno' && typeof salvarInternoRaw === 'function') salvarInternoRaw(pack.caixaDb);
+        else salvarMain(pack.caixaDb);
+        agendarSyncAutomatico('salvar');
+        toast('Lançamento excluído.');
+        return true;
+    }
+    var motivo = pedirMotivoEstorno('Estornar só este lançamento. Os outros recebimentos da mesma nota ficam.');
+    if (!motivo) return false;
+    var estado = {
+        atendimentos: pack.main.atendimentos || [],
+        orcamentos: pack.onde === 'interno' ? (pack.caixaDb.orcamentos || []) : (pack.main.orcamentos || []),
+        caixa: pack.caixaDb.caixa || [],
+        caixaBanco: pack.caixaDb.caixaBanco || [],
+        pendentes: pack.caixaDb.pendentes || [],
+        historicoEstornos: pack.main.historicoEstornos || [],
+        caixaConfig: pack.caixaDb.caixaConfig || pack.main.caixaConfig || {}
+    };
+    var r = estornarUmLancamento(estado, idEx, {
+        motivo: motivo,
+        quem: quemOperadorCaixa(),
+        quando: new Date().toISOString(),
+        novoEstornoId: typeof uid === 'function' ? uid() : ('est-' + idEx),
+        novoPendenteId: typeof uid === 'function' ? uid() : ''
+    });
+    if (!r.ok) {
+        alert(r.erro || 'Não foi possível estornar.');
+        return false;
+    }
+    pack.main.atendimentos = estado.atendimentos;
+    pack.main.historicoEstornos = estado.historicoEstornos;
+    if (pack.onde === 'interno') {
+        pack.caixaDb.caixa = estado.caixa;
+        pack.caixaDb.caixaBanco = estado.caixaBanco;
+        pack.caixaDb.pendentes = estado.pendentes;
+        pack.caixaDb.orcamentos = estado.orcamentos;
+        pack.caixaDb.caixaConfig = estado.caixaConfig;
+        salvarInternoRaw(pack.caixaDb);
+        salvarMain(pack.main);
+    } else {
+        pack.main.caixa = estado.caixa;
+        pack.main.caixaBanco = estado.caixaBanco;
+        pack.main.pendentes = estado.pendentes;
+        pack.main.orcamentos = estado.orcamentos;
+        pack.main.caixaConfig = estado.caixaConfig;
+        salvarMain(pack.main);
+    }
     agendarSyncAutomatico('salvar');
-    toast('Excluído do caixa (' + removidos.length + ').');
+    toast('Lançamento estornado. Os outros recebimentos ficaram no caixa.');
+    return true;
+}
+
+function cancelarOsRecebidaComEstorno(id, motivo) {
+    var main = carregarMain();
+    var os = (main.atendimentos || []).find(function (a) { return a && String(a.id) === String(id); });
+    if (!os) {
+        toast('OS não encontrada.');
+        return false;
+    }
+    var interno = String(os.canalRecebimento || '') === 'interno';
+    var caixaDb = interno && typeof carregarInternoRaw === 'function' ? carregarInternoRaw() : main;
+    var estado = {
+        atendimentos: main.atendimentos || [],
+        orcamentos: caixaDb.orcamentos || main.orcamentos || [],
+        caixa: caixaDb.caixa || [],
+        caixaBanco: caixaDb.caixaBanco || [],
+        pendentes: caixaDb.pendentes || [],
+        historicoEstornos: main.historicoEstornos || [],
+        caixaConfig: caixaDb.caixaConfig || {}
+    };
+    var r = cancelarDocumentoRecebido(estado, 'os', id, {
+        motivo: motivo,
+        quem: quemOperadorCaixa(),
+        quando: new Date().toISOString()
+    });
+    if (!r.ok) {
+        alert(r.erro || 'Não foi possível cancelar.');
+        return false;
+    }
+    if (typeof marcarExcluido === 'function') marcarExcluido(main, 'atendimentos', id);
+    main.atendimentos = (main.atendimentos || []).filter(function (a) { return !a || String(a.id) !== String(id); });
+    main.historicoEstornos = estado.historicoEstornos;
+    if (interno) {
+        caixaDb.caixa = estado.caixa;
+        caixaDb.caixaBanco = estado.caixaBanco;
+        caixaDb.pendentes = estado.pendentes;
+        caixaDb.caixaConfig = estado.caixaConfig;
+        salvarInternoRaw(caixaDb);
+    } else {
+        main.caixa = estado.caixa;
+        main.caixaBanco = estado.caixaBanco;
+        main.pendentes = estado.pendentes;
+        main.caixaConfig = estado.caixaConfig;
+    }
+    salvarMain(main);
+    agendarSyncAutomatico('salvar');
+    toast('OS cancelada e recebimentos estornados.');
+    if (typeof renderHistorico === 'function') renderHistorico();
+    if (typeof atualizarKPIs === 'function') atualizarKPIs(main);
+    return true;
+}
+
+function cancelarVendaRecebidaComEstorno(id, motivo) {
+    var db = carregar();
+    var estado = {
+        atendimentos: (typeof carregarMain === 'function' ? carregarMain().atendimentos : db.atendimentos) || [],
+        orcamentos: db.orcamentos || [],
+        caixa: db.caixa || [],
+        caixaBanco: db.caixaBanco || [],
+        pendentes: db.pendentes || [],
+        historicoEstornos: (typeof carregarMain === 'function' ? carregarMain().historicoEstornos : []) || [],
+        caixaConfig: db.caixaConfig || {}
+    };
+    var r = cancelarDocumentoRecebido(estado, 'venda', id, {
+        motivo: motivo,
+        quem: quemOperadorCaixa(),
+        quando: new Date().toISOString()
+    });
+    if (!r.ok) {
+        alert(r.erro || 'Não foi possível cancelar.');
+        return false;
+    }
+    db.orcamentos = (estado.orcamentos || []).filter(function (o) { return !o || String(o.id) !== String(id); });
+    db.caixa = estado.caixa;
+    db.caixaBanco = estado.caixaBanco;
+    db.pendentes = estado.pendentes;
+    if (canalVendas !== 'interno' && typeof marcarExcluido === 'function') marcarExcluido(db, 'orcamentos', id);
+    salvar(db);
+    if (typeof carregarMain === 'function') {
+        var mainH = carregarMain();
+        mainH.historicoEstornos = estado.historicoEstornos;
+        salvarMain(mainH);
+    }
+    agendarSyncAutomatico('salvar');
+    toast('Venda cancelada e recebimentos estornados.');
+    if (typeof renderHistorico === 'function') renderHistorico();
+    if (typeof renderOrcamentos === 'function') renderOrcamentos();
+    if (typeof atualizarKPIs === 'function') atualizarKPIs(db);
     return true;
 }
 
@@ -950,6 +1083,9 @@ function renderCaixa() {
     if (lista.length !== (db.caixa || []).length) {
         db.caixa = lista;
         salvarMain(db);
+    }
+    if (typeof lancamentoAtivoNoCaixa === 'function') {
+        lista = lista.filter(lancamentoAtivoNoCaixa);
     }
     var painelCx = totaisPainelLista(lista, cfg.basePainelEntradas, cfg.basePainelSaidas, cfg.inicialBalcao);
     var elIni = document.getElementById('cxInicial');
@@ -1494,6 +1630,9 @@ function renderCaixaBanco() {
     } else if (lista.length !== (db.caixaBanco || []).length) {
         db.caixaBanco = lista;
         salvarMain(db);
+    }
+    if (typeof lancamentoAtivoNoCaixa === 'function') {
+        lista = lista.filter(lancamentoAtivoNoCaixa);
     }
     var painelBk = totaisPainelLista(lista, cfg.basePainelEntradasBanco, cfg.basePainelSaidasBanco, cfg.inicialBanco);
     var elBkIni = document.getElementById('bkInicial');

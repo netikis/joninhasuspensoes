@@ -1485,6 +1485,11 @@ async function salvarAtendimentoAtual() {
         if (!payload.clienteCadastro.telefone) payload.clienteCadastro.telefone = waOs;
         payload.telefoneWa = waOs;
     }
+    if (existente && typeof alteracaoFinanceiraOs === 'function' &&
+        alteracaoFinanceiraOs(existente, tots.total, itensTemp)) {
+        mostrarErroSalvarOs('Esta OS já tem recebimento. Não dá para mudar valor, peça ou mão de obra. Estorne o recebimento antes de editar o valor.', '');
+        return;
+    }
     payload = preservarFinanceiroOs(payload, existente);
     if (existente) {
         if (existente.tokenAssinatura) payload.tokenAssinatura = existente.tokenAssinatura;
@@ -1703,6 +1708,19 @@ function editarAtendimento(id, placaHint) {
 }
 
 function excluirAtendimento(id) {
+    var db0 = typeof carregarMain === 'function' ? carregarMain() : carregar();
+    var os0 = (db0.atendimentos || []).find(function (a) { return a && String(a.id) === String(id); });
+    if (os0 && typeof documentoTemRecebimento === 'function' && documentoTemRecebimento(os0)) {
+        if (!confirm('Esta OS já tem recebimento. Para excluir, o pagamento será estornado por completo.')) return;
+        var motivoOs = typeof pedirMotivoEstorno === 'function'
+            ? pedirMotivoEstorno('Cancelar esta OS recebida e estornar o caixa.')
+            : '';
+        if (!motivoOs) return;
+        if (typeof cancelarOsRecebidaComEstorno === 'function') {
+            cancelarOsRecebidaComEstorno(id, motivoOs);
+        }
+        return;
+    }
     if (!confirm('Excluir este atendimento?')) return;
     var db = carregar();
     marcarExcluido(db, 'atendimentos', id);

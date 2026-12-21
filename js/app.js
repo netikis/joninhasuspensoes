@@ -1683,6 +1683,12 @@ function sincronizarPendentesDoAberto(db, canalAlvo) {
 
     (db.atendimentos || []).forEach(function (a) {
         if (!a || !a.id) return;
+        if (typeof documentoCancelado === 'function' && documentoCancelado(a)) {
+            db.pendentes.forEach(function (x) {
+                if (x && String(x.atendimentoId || '') === String(a.id)) marcarFora(x);
+            });
+            return;
+        }
         if (typeof osPertenceAoCanal === 'function' && !osPertenceAoCanal(a, canalPend)) return;
         var aberto = typeof saldoAbertoAtendimento === 'function' ? saldoAbertoAtendimento(a) : Math.max(0, (Number(a.total) || 0) - (Number(a.valorRecebido) || 0));
         var vale = aberto > 0.009 && String(a.statusPagamento || '').toUpperCase() !== 'PAGO' && String(a.status || '') !== 'Agendado';
@@ -1726,6 +1732,12 @@ function sincronizarPendentesDoAberto(db, canalAlvo) {
 
     (db.orcamentos || []).forEach(function (o) {
         if (!o || !o.id) return;
+        if (typeof documentoCancelado === 'function' && documentoCancelado(o)) {
+            db.pendentes.forEach(function (x) {
+                if (x && String(x.vendaId || '') === String(o.id)) marcarFora(x);
+            });
+            return;
+        }
         var aberto = typeof saldoAbertoVendaDoc === 'function' ? saldoAbertoVendaDoc(o) : Math.max(0, (Number(o.valor) || 0) - (Number(o.valorRecebido) || 0));
         var vale = String(o.statusPagamento || '').toUpperCase() !== 'PAGO' && aberto > 0.009;
         var num = String(o.numero || '');
@@ -4263,6 +4275,16 @@ function ligarCliquesEngrenagemGlobal() {
 
 function excluirDocumentoVenda(id) {
     if (!id) return;
+    var vendaAtual = typeof obterDocumentoVendaPorId === 'function' ? obterDocumentoVendaPorId(id) : null;
+    if (vendaAtual && typeof documentoTemRecebimento === 'function' && documentoTemRecebimento(vendaAtual)) {
+        if (!confirm('Esta venda já tem recebimento. Para excluir, o pagamento será estornado por completo.')) return;
+        var motivoVd = typeof pedirMotivoEstorno === 'function'
+            ? pedirMotivoEstorno('Cancelar esta venda recebida e estornar o caixa.')
+            : '';
+        if (!motivoVd) return;
+        if (typeof cancelarVendaRecebidaComEstorno === 'function') cancelarVendaRecebidaComEstorno(id, motivoVd);
+        return;
+    }
     if (!confirm('Excluir esta venda? (não estorna estoque automaticamente)')) return;
     var db2 = carregar();
     var idEx = String(id);
@@ -7839,6 +7861,17 @@ document.getElementById('btnVdFinalizar').addEventListener('click', function () 
         : null;
     if (editando && !docExistente) {
         toast('Documento em edição não encontrado. Abra de novo pelo botão Editar.');
+        return;
+    }
+    if (editando && docExistente && typeof alteracaoFinanceiraVenda === 'function' &&
+        alteracaoFinanceiraVenda(docExistente, {
+            valor: totais.total,
+            valorRecebido: totais.valorRecebido,
+            descontoReais: totais.descontoReais,
+            descontoPerc: totais.descontoPerc,
+            itens: carrinhoVenda
+        })) {
+        alert('Esta venda já tem recebimento. Não dá para mudar valor, desconto ou recebimento. Estorne antes de editar.');
         return;
     }
 

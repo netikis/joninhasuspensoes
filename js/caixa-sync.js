@@ -42,7 +42,7 @@ function recebimentosParaCaixa(doc, prefixo, campoTotal, itensTotal) {
     var alvo = alvoValorCaixa(doc, campoTotal, itensTotal);
     if (!(alvo > 0.009)) return [];
     var brutos = (doc && doc.recebimentos || []).filter(function (r) {
-        return r && (Number(r.valor) || 0) > 0.009;
+        return r && !r.estornado && (Number(r.valor) || 0) > 0.009;
     });
     if (!brutos.length) {
         brutos = [{
@@ -106,6 +106,9 @@ function planoLancamentosDocumento(doc, linhasExistentes, opcoes) {
 
 function planoCaixaOs(a, linhasExistentes, canalAlvo, itensTotal) {
     if (!a || !a.id) return { criar: [], ignorar: 'sem-os' };
+    if (a.cancelado === true || String(a.statusPagamento || '').toUpperCase() === 'CANCELADO') {
+        return { criar: [], ignorar: 'cancelado' };
+    }
     if (!osPertenceAoCanal(a, canalAlvo || 'oficial')) return { criar: [], ignorar: 'canal' };
     var st = String(a.statusPagamento || '').toUpperCase();
     if (st !== 'PAGO' && st !== 'PARCIAL') return { criar: [], ignorar: 'status' };
@@ -119,6 +122,9 @@ function planoCaixaOs(a, linhasExistentes, canalAlvo, itensTotal) {
 
 function planoCaixaVenda(o, linhasExistentes, itensTotal) {
     if (!o || !o.id) return { criar: [], ignorar: 'sem-venda' };
+    if (o.cancelado === true || String(o.statusPagamento || '').toUpperCase() === 'CANCELADO') {
+        return { criar: [], ignorar: 'cancelado' };
+    }
     if (String(o.tipo || 'VENDA').toUpperCase() !== 'VENDA') return { criar: [], ignorar: 'tipo' };
     if (String(o.statusPagamento || '').toUpperCase() !== 'PAGO') return { criar: [], ignorar: 'status' };
     return planoLancamentosDocumento(o, linhasExistentes, {
