@@ -12,6 +12,7 @@ var ASSETS = [
   './js/auth.js',
   './js/os.js',
   './js/nuvem.js',
+  './js/caixa-sync.js',
   './js/caixa.js',
   './js/comissoes.js',
   './js/app.js',

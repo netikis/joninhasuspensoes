@@ -1850,7 +1850,8 @@ function dataServicoPendenteISO(p, db) {
 
 function renderPendentes() {
     var db = carregar();
-    if (typeof sincronizarPendentesDoAberto === 'function' && sincronizarPendentesDoAberto(db)) {
+    if (typeof sincronizarPendentesDoAberto === 'function' &&
+        sincronizarPendentesDoAberto(db, (typeof canalVendas !== 'undefined' && canalVendas === 'interno') ? 'interno' : 'oficial')) {
         salvar(db);
     }
     var exPd = (typeof garantirExcluidos === 'function') ? (garantirExcluidos(db).pendentes || {}) : {};

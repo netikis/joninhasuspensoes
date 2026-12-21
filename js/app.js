@@ -1565,9 +1565,10 @@ function saldoAbertoVendaDoc(o) {
     return +aberto.toFixed(2);
 }
 
-function sincronizarPendentesDoAberto(db) {
+function sincronizarPendentesDoAberto(db, canalAlvo) {
     if (!db) return false;
     if (!Array.isArray(db.pendentes)) db.pendentes = [];
+    var canalPend = canalAlvo || ((typeof canalVendas !== 'undefined' && canalVendas === 'interno') ? 'interno' : 'oficial');
     var mudou = false;
     var hoje = (typeof hojeISO === 'function') ? hojeISO() : new Date().toISOString().slice(0, 10);
     var removerIds = {};
@@ -1682,6 +1683,7 @@ function sincronizarPendentesDoAberto(db) {
 
     (db.atendimentos || []).forEach(function (a) {
         if (!a || !a.id) return;
+        if (typeof osPertenceAoCanal === 'function' && !osPertenceAoCanal(a, canalPend)) return;
         var aberto = typeof saldoAbertoAtendimento === 'function' ? saldoAbertoAtendimento(a) : Math.max(0, (Number(a.total) || 0) - (Number(a.valorRecebido) || 0));
         var vale = aberto > 0.009 && String(a.statusPagamento || '').toUpperCase() !== 'PAGO' && String(a.status || '') !== 'Agendado';
         var placa = String(a.placa || '').toUpperCase().replace(/\s+/g, '');
@@ -1810,7 +1812,7 @@ function atualizarKPIs(db) {
         try { sincronizarOficinaNoCaixaEmpresa(); } catch (eSyncCx) { /* ok */ }
     }
     db = carregarMain();
-    if (typeof sincronizarPendentesDoAberto === 'function' && sincronizarPendentesDoAberto(db)) {
+    if (typeof sincronizarPendentesDoAberto === 'function' && sincronizarPendentesDoAberto(db, 'oficial')) {
         if (typeof salvarMain === 'function') salvarMain(db);
         else salvar(db);
     }
@@ -5290,6 +5292,13 @@ function confirmarRecebimentoOs() {
         toast('OS sem valor.');
         return;
     }
+    if (typeof recebimentoOsExcedeSaldo === 'function' &&
+        recebimentoOsExcedeSaldo(tot.totalFinal, tot.jaRecebido, tot.agora)) {
+        var faltaRec = Math.max(0, +(tot.totalFinal - tot.jaRecebido).toFixed(2));
+        alert('O valor recebido (' + moeda(tot.agora) + ') é maior que o saldo em aberto (' +
+            moeda(faltaRec) + '). O recebimento não foi lançado no caixa.');
+        return;
+    }
     var dest = (document.getElementById('recOsDestino') && document.getElementById('recOsDestino').value) || 'normal';
     var ehBoleto = tot.boleto > 0.009 || tot.boletoDias > 0;
     var boletoDias = tot.boletoDias > 0 ? tot.boletoDias : ((ehBoleto || tot.aberto > 0.009) ? 30 : 0);
@@ -5308,8 +5317,11 @@ function confirmarRecebimentoOs() {
     }
     var pagIso = isoComDataLocal(dataPag);
     var recs = (a.recebimentos || []).slice();
-    tot.splits.forEach(function (r) {
-        recs.push({ forma: r.forma, valor: r.valor, em: pagIso });
+    var splitsComId = tot.splits.map(function (r) {
+        return { id: uid(), forma: r.forma, valor: r.valor, em: pagIso };
+    });
+    splitsComId.forEach(function (r) {
+        recs.push(r);
     });
     var formas = recs.map(function (r) { return r.forma; });
     if (ehBoleto && formas.indexOf('Boleto') < 0) formas.push('Boleto');
@@ -5350,9 +5362,10 @@ function confirmarRecebimentoOs() {
     var canalAntes = canalVendas;
     canalVendas = dest === 'interno' ? 'interno' : 'normal';
     var dbCx = carregar();
-    tot.splits.forEach(function (r) {
+    splitsComId.forEach(function (r) {
         var lanc = {
             id: uid(),
+            recebimentoId: r.id,
             tipo: 'entrada',
             descricao: 'Recebimento OS ' + placa + ' — ' + nome + ' (' + r.forma + ')',
             valor: r.valor,
@@ -7934,9 +7947,16 @@ document.getElementById('btnVdFinalizar').addEventListener('click', function () 
         if (!splitsPost.length && status !== 'PENDENTE' && (Number(totais.valorRecebido) || 0) > 0.009) {
             splitsPost = [{ forma: forma, valor: Number(totais.valorRecebido) }];
         }
+        splitsPost = splitsPost.map(function (r) {
+            return {
+                id: r.id || uid(),
+                forma: r.forma,
+                valor: r.valor,
+                em: r.em || doc.criadoEm
+            };
+        });
         if (Number(totais.troco) > 0.009) {
             var trocoRest = Number(totais.troco);
-            splitsPost = splitsPost.map(function (r) { return { forma: r.forma, valor: r.valor }; });
             for (var si = 0; si < splitsPost.length; si++) {
                 if (String(splitsPost[si].forma || '') === 'Dinheiro' && splitsPost[si].valor >= trocoRest) {
                     splitsPost[si].valor = +(splitsPost[si].valor - trocoRest).toFixed(2);
@@ -7946,9 +7966,14 @@ document.getElementById('btnVdFinalizar').addEventListener('click', function () 
             splitsPost = splitsPost.filter(function (r) { return (Number(r.valor) || 0) > 0.009; });
         }
         if (tipo === 'VENDA' && status === 'PAGO' && !splitsPost.length) {
-            var vForceCx = Number(totais.total) || Number(totais.valorRecebido) || 0;
-            if (vForceCx > 0.009) splitsPost = [{ forma: forma || 'Dinheiro', valor: vForceCx }];
+            var vForceCx = (typeof numeroCampoInformado === 'function' && numeroCampoInformado(totais, 'total'))
+                ? Math.max(0, Number(totais.total) || 0)
+                : (Number(totais.total) || Number(totais.valorRecebido) || 0);
+            if (vForceCx > 0.009) {
+                splitsPost = [{ id: uid(), forma: forma || 'Dinheiro', valor: vForceCx, em: doc.criadoEm }];
+            }
         }
+        doc.recebimentos = splitsPost.slice();
         splitsPost.forEach(function (r) {
             var lanc = montarLancEntradaVendaOficina(doc, r);
             if (formaPagamentoEhDigital(lanc.forma)) {
@@ -9342,8 +9367,16 @@ function calcularRelatorioOficina(periodo) {
 
 function valorDocumentoVenda(o) {
     if (!o) return 0;
-    var v = Number(o.valor);
-    if (!(v > 0) && Number(o.valorRecebido) > 0) v = Number(o.valorRecebido);
+    if (typeof alvoValorCaixa === 'function') {
+        var itensVd = 0;
+        if (!numeroCampoInformado(o, 'valorRecebido') && !numeroCampoInformado(o, 'valor') &&
+            typeof totaisLucroVendaDoc === 'function') {
+            itensVd = Number(totaisLucroVendaDoc(o).total) || 0;
+        }
+        return alvoValorCaixa(o, 'valor', itensVd);
+    }
+    if (numeroCampoInformado(o, 'valor')) return Math.max(0, Number(o.valor) || 0);
+    var v = Number(o.valorRecebido);
     if (!(v > 0) && typeof totaisLucroVendaDoc === 'function') {
         v = Number(totaisLucroVendaDoc(o).total) || 0;
     }
@@ -9351,10 +9384,13 @@ function valorDocumentoVenda(o) {
 }
 
 function splitsPagamentoVenda(o) {
+    if (typeof recebimentosParaCaixa === 'function') {
+        return recebimentosParaCaixa(o, 'vd', 'valor', 0);
+    }
     var recs = (o && o.recebimentos || []).filter(function (r) {
         return r && (Number(r.valor) || 0) > 0.009;
     }).map(function (r) {
-        return { forma: r.forma || (o && o.formaPagamento) || 'Dinheiro', valor: Number(r.valor) || 0 };
+        return { id: r.id, forma: r.forma || (o && o.formaPagamento) || 'Dinheiro', valor: Number(r.valor) || 0 };
     });
     if (recs.length) return recs;
     var total = valorDocumentoVenda(o);
@@ -9382,6 +9418,7 @@ function montarLancEntradaVendaOficina(o, split) {
         forma: forma,
         conta: digital ? 'banco' : 'balcao',
         vendaId: o.id,
+        recebimentoId: split.id || '',
         origemVenda: ehVenda,
         clienteNome: nome,
         numDoc: String(numero),
@@ -9397,6 +9434,7 @@ function montarLancEntradaVendaOficina(o, split) {
 
 /** Garante que OS pagas e vendas da oficina pagas entrem no caixa da empresa (Entradas pagas) */
 function sincronizarOficinaNoCaixaEmpresa() {
+    if (typeof planoCaixaOs !== 'function' || typeof planoCaixaVenda !== 'function') return false;
     var main = carregarMain();
     var canalAntes = canalVendas;
     canalVendas = 'normal';
@@ -9408,70 +9446,65 @@ function sincronizarOficinaNoCaixaEmpresa() {
     var bloqueadas = (cfg.osBloqueadasCaixa && typeof cfg.osBloqueadasCaixa === 'object')
         ? cfg.osBloqueadasCaixa
         : {};
-    var idsLancOs = {};
-    var idsLancVd = {};
-    (db.caixa || []).concat(db.caixaBanco || []).forEach(function (l) {
-        if (!l) return;
-        if (l.atendimentoId) idsLancOs[String(l.atendimentoId)] = true;
-        if (l.vendaId) idsLancVd[String(l.vendaId)] = true;
-        if (l.orcamentoId) idsLancVd[String(l.orcamentoId)] = true;
-    });
+    var linhas = (db.caixa || []).concat(db.caixaBanco || []);
     var mudou = false;
     (main.atendimentos || []).forEach(function (a) {
         if (!a || !a.id) return;
-        if (String(a.statusPagamento || '').toUpperCase() !== 'PAGO') return;
-        if (idsLancOs[String(a.id)]) return;
-        if (bloqueadas[a.id] || bloqueadas[String(a.id)]) return; /* excluída manualmente do caixa */
-        var t = totaisItens(a.itens || []);
-        var valor = Number(a.total) || Number(t.total) || ((Number(t.pecas) || 0) + (Number(t.mao) || 0)) || 0;
-        if (!(valor > 0)) return;
+        if (bloqueadas[a.id] || bloqueadas[String(a.id)]) return;
+        var t = typeof totaisItens === 'function' ? totaisItens(a.itens || []) : { total: 0, pecas: 0, mao: 0 };
+        var plano = planoCaixaOs(a, linhas, 'oficial', Number(t.total) || 0);
+        if (!plano.criar || !plano.criar.length) return;
         var nome = nomeAtendimento(main, a);
         var placa = (a.placa || '—').toUpperCase();
-        var forma = a.formaPagamento || 'Dinheiro';
-        var digital = formaPagamentoEhDigital(forma);
         var dataRef = dataISODia(a.saida)
             ? isoComDataLocal(a.saida)
             : (a.recebidoEm || a.atualizadoEm || a.entrada || a.criadoEm || new Date().toISOString());
-        var lanc = {
-            id: uid(),
-            tipo: 'entrada',
-            descricao: 'Oficina / OS ' + placa + ' — ' + nome,
-            valor: valor,
-            forma: forma,
-            conta: digital ? 'banco' : 'balcao',
-            atendimentoId: a.id,
-            origemOficina: true,
-            osResumo: {
-                cliente: nome,
-                placa: placa,
-                carro: a.carro || '',
-                totalOs: valor,
-                entrada: a.entrada || a.criadoEm || '',
-                saida: dataISODia(a.saida),
-                pecas: Number(a.totalPecas) || t.pecas,
-                mao: Number(a.maoObra) || t.mao
-            },
-            pagoEm: dataISODia(a.recebidoEm) || '',
-            criadoEm: dataRef
-        };
-        if (digital) db.caixaBanco.push(lanc);
-        else db.caixa.push(lanc);
-        idsLancOs[String(a.id)] = true;
-        mudou = true;
+        plano.criar.forEach(function (item) {
+            var lanc = {
+                id: uid(),
+                recebimentoId: item.recebimentoId,
+                tipo: 'entrada',
+                descricao: 'Oficina / OS ' + placa + ' — ' + nome + ' (' + item.forma + ')',
+                valor: item.valor,
+                forma: item.forma,
+                conta: item.conta,
+                atendimentoId: a.id,
+                origemOficina: true,
+                osResumo: {
+                    cliente: nome,
+                    placa: placa,
+                    carro: a.carro || '',
+                    totalOs: plano.alvo,
+                    entrada: a.entrada || a.criadoEm || '',
+                    saida: dataISODia(a.saida),
+                    pecas: Number(a.totalPecas) || t.pecas,
+                    mao: Number(a.maoObra) || t.mao
+                },
+                pagoEm: dataISODia(a.recebidoEm) || dataISODia(item.em) || '',
+                criadoEm: dataRef
+            };
+            if (item.conta === 'banco') db.caixaBanco.push(lanc);
+            else db.caixa.push(lanc);
+            linhas.push(lanc);
+            mudou = true;
+        });
     });
     (main.orcamentos || []).forEach(function (o) {
-        if (!vendaOficinaEstaPaga(o) || !o.id) return;
-        if (idsLancVd[String(o.id)]) return;
+        if (!o || !o.id) return;
         if (bloqueadas[o.id] || bloqueadas[String(o.id)]) return;
-        var splits = splitsPagamentoVenda(o);
-        if (!splits.length) return;
-        splits.forEach(function (r) {
-            var lancVd = montarLancEntradaVendaOficina(o, r);
-            if (lancVd.conta === 'banco') db.caixaBanco.push(lancVd);
+        var planoVd = planoCaixaVenda(o, linhas, 0);
+        if (!planoVd.criar || !planoVd.criar.length) return;
+        planoVd.criar.forEach(function (item) {
+            var lancVd = montarLancEntradaVendaOficina(o, item);
+            lancVd.recebimentoId = item.recebimentoId;
+            lancVd.valor = item.valor;
+            lancVd.forma = item.forma;
+            lancVd.conta = item.conta;
+            if (item.conta === 'banco') db.caixaBanco.push(lancVd);
             else db.caixa.push(lancVd);
+            linhas.push(lancVd);
+            mudou = true;
         });
-        idsLancVd[String(o.id)] = true;
-        mudou = true;
     });
     if (mudou) salvar(db);
     canalVendas = canalAntes;
