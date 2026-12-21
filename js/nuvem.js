@@ -928,6 +928,9 @@ async function enviarBaseNuvem(db, baseNuv) {
         pendentes: db.pendentes || [],
         caixaConfig: db.caixaConfig || { inicialBalcao: 0, inicialBanco: 0 },
         fechamentosCaixa: cloneParaNuvem(db.fechamentosCaixa || []),
+        fechamentosComissao: cloneParaNuvem(db.fechamentosComissao || []),
+        ajustesComissao: cloneParaNuvem(db.ajustesComissao || []),
+        historicoEstoque: cloneParaNuvem(db.historicoEstoque || []),
         pastasMes: cloneParaNuvem(db.pastasMes || {}),
         contagemAtendimentosMes: cloneParaNuvem(db.contagemAtendimentosMes || {}),
         excluidos: garantirExcluidos(db),
@@ -1150,6 +1153,9 @@ async function sincronizarTodosNuvem(opts) {
             if (baseNuv.fechamentosCaixa) {
                 db.fechamentosCaixa = mesclarFechamentosCaixa(db.fechamentosCaixa, baseNuv.fechamentosCaixa);
             }
+            if (baseNuv.fechamentosComissao) db.fechamentosComissao = baseNuv.fechamentosComissao;
+            if (baseNuv.ajustesComissao) db.ajustesComissao = baseNuv.ajustesComissao;
+            if (baseNuv.historicoEstoque) db.historicoEstoque = baseNuv.historicoEstoque;
             if (baseNuv.pastasMes) {
                 db.pastasMes = mesclarPastasMes(db.pastasMes, baseNuv.pastasMes);
             }

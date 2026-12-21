@@ -945,6 +945,26 @@ function excluirLancamentoCaixaBalcao(idLanc, atendimentoIdHint) {
         alert(r.erro || 'Não foi possível estornar.');
         return false;
     }
+    if (typeof registrarAjusteComissaoEstorno === 'function') {
+        var dbAj = Object.assign({}, pack.main, {
+            caixa: estado.caixa,
+            caixaBanco: estado.caixaBanco,
+            orcamentos: estado.orcamentos,
+            atendimentos: estado.atendimentos,
+            fechamentosComissao: pack.main.fechamentosComissao || [],
+            ajustesComissao: pack.main.ajustesComissao || []
+        });
+        if (lanc.atendimentoId) {
+            var osAj = (estado.atendimentos || []).find(function (a) { return a && String(a.id) === String(lanc.atendimentoId); });
+            registrarAjusteComissaoEstorno(dbAj, osAj, 'atendimentoId', { motivo: motivo, quando: new Date().toISOString() });
+        }
+        if (lanc.vendaId) {
+            var vdAj = (estado.orcamentos || []).find(function (o) { return o && String(o.id) === String(lanc.vendaId); });
+            registrarAjusteComissaoEstorno(dbAj, vdAj, 'vendaId', { motivo: motivo, quando: new Date().toISOString() });
+        }
+        pack.main.ajustesComissao = dbAj.ajustesComissao;
+        pack.main.fechamentosComissao = dbAj.fechamentosComissao;
+    }
     pack.main.atendimentos = estado.atendimentos;
     pack.main.historicoEstornos = estado.historicoEstornos;
     if (pack.onde === 'interno') {
@@ -995,6 +1015,14 @@ function cancelarOsRecebidaComEstorno(id, motivo) {
         alert(r.erro || 'Não foi possível cancelar.');
         return false;
     }
+    if (typeof devolverEstoqueDocumento === 'function') {
+        devolverEstoqueDocumento(main, os, { docTipo: 'os', motivo: motivo, quando: new Date().toISOString() });
+    }
+    if (typeof registrarAjusteComissaoEstorno === 'function') {
+        var dbAjOs = Object.assign({}, main, { caixa: estado.caixa, caixaBanco: estado.caixaBanco, atendimentos: estado.atendimentos });
+        registrarAjusteComissaoEstorno(dbAjOs, os, 'atendimentoId', { motivo: motivo, quando: new Date().toISOString() });
+        main.ajustesComissao = dbAjOs.ajustesComissao;
+    }
     if (typeof marcarExcluido === 'function') marcarExcluido(main, 'atendimentos', id);
     main.atendimentos = (main.atendimentos || []).filter(function (a) { return !a || String(a.id) !== String(id); });
     main.historicoEstornos = estado.historicoEstornos;
@@ -1037,6 +1065,17 @@ function cancelarVendaRecebidaComEstorno(id, motivo) {
     if (!r.ok) {
         alert(r.erro || 'Não foi possível cancelar.');
         return false;
+    }
+    var vendaCanc = (estado.orcamentos || []).find(function (o) { return o && String(o.id) === String(id); });
+    if (vendaCanc && typeof devolverEstoqueDocumento === 'function') {
+        devolverEstoqueDocumento(db, vendaCanc, { docTipo: 'venda', motivo: motivo, quando: new Date().toISOString() });
+    }
+    if (vendaCanc && typeof registrarAjusteComissaoEstorno === 'function' && typeof carregarMain === 'function') {
+        var mainAjVd = carregarMain();
+        var dbAjVd = Object.assign({}, mainAjVd, { caixa: estado.caixa, caixaBanco: estado.caixaBanco, orcamentos: estado.orcamentos });
+        registrarAjusteComissaoEstorno(dbAjVd, vendaCanc, 'vendaId', { motivo: motivo, quando: new Date().toISOString() });
+        mainAjVd.ajustesComissao = dbAjVd.ajustesComissao;
+        salvarMain(mainAjVd);
     }
     db.orcamentos = (estado.orcamentos || []).filter(function (o) { return !o || String(o.id) !== String(id); });
     db.caixa = estado.caixa;

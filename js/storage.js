@@ -54,6 +54,9 @@ function estadoVazio() {
         pendentes: [],
         caixaConfig: { inicialBalcao: 0, inicialBanco: 0 },
         fechamentosCaixa: [],
+        fechamentosComissao: [],
+        ajustesComissao: [],
+        historicoEstoque: [],
         pastasMes: {},
         excluidos: excluidosVazio(),
         contagemAtendimentosMes: {},
@@ -380,6 +383,9 @@ function salvar(db) {
         if (db.excluidos) main.excluidos = garantirExcluidos(db);
         if (db.pastasMes) main.pastasMes = db.pastasMes;
         if (db.fechamentosCaixa) main.fechamentosCaixa = db.fechamentosCaixa;
+        if (db.fechamentosComissao) main.fechamentosComissao = db.fechamentosComissao;
+        if (db.ajustesComissao) main.ajustesComissao = db.ajustesComissao;
+        if (db.historicoEstoque) main.historicoEstoque = db.historicoEstoque;
         salvarMain(main);
     }
     agendarSyncAutomatico('salvar');

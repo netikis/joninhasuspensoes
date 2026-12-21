@@ -505,6 +505,16 @@ function registrarPagamentoFechamentoFunc() {
         msg += '\nNão há valor a pagar. Quer só gravar o fechamento?';
     }
     if (!confirm(msg)) return;
+    var dbFec = (typeof carregarMain === 'function') ? carregarMain() : carregar();
+    if (typeof fecharComissaoPeriodo === 'function') {
+        var fec = fecharComissaoPeriodo(dbFec, { funcionarioId: r.funcId, inicio: r.ini, fim: r.fim });
+        if (!fec.ok) {
+            alert((fec.erro || 'Comissão já fechada.') + (fec.existente ? '\nFechamento existente: ' + fec.existente.id : ''));
+            return;
+        }
+        if (typeof salvarMain === 'function') salvarMain(dbFec);
+        window._fechamentoComissaoEmCurso = fec.fechamento;
+    }
     comCanalInterno(function () {
         var db = carregar();
         if (!db.fechamentosFuncionarios) db.fechamentosFuncionarios = [];

@@ -607,6 +607,25 @@ document.getElementById('formPagFuncionario').addEventListener('submit', functio
     var obs = document.getElementById('pfObs').value.trim();
     if (!funcId) { toast('Selecione o funcionário.'); return; }
     if (!(valor > 0)) { toast('Informe um valor válido.'); return; }
+    var semPag = inicioFimSemana(data);
+    var dbAviso = (typeof carregarMain === 'function') ? carregarMain() : carregar();
+    var emCurso = window._fechamentoComissaoEmCurso;
+    if (typeof acharFechamentoComissao === 'function') {
+        var jaFec = acharFechamentoComissao(dbAviso, funcId, semPag.inicio, semPag.fim);
+        if (jaFec && !(emCurso && String(emCurso.id) === String(jaFec.id))) {
+            alert('Comissão deste período já foi fechada em ' + (typeof fmtData === 'function' ? fmtData(jaFec.criadoEm) : jaFec.criadoEm) + '. O pagamento não foi repetido.');
+            return;
+        }
+        if (!jaFec && typeof fecharComissaoPeriodo === 'function') {
+            var fecNovo = fecharComissaoPeriodo(dbAviso, { funcionarioId: funcId, inicio: semPag.inicio, fim: semPag.fim });
+            if (!fecNovo.ok) {
+                alert((fecNovo.erro || 'Comissão já fechada.') + (fecNovo.existente ? '\nFechamento existente: ' + fecNovo.existente.id : ''));
+                return;
+            }
+            if (typeof salvarMain === 'function') salvarMain(dbAviso);
+            window._fechamentoComissaoEmCurso = fecNovo.fechamento;
+        }
+    }
 
     comCanalInterno(function () {
         var db = carregar();
@@ -648,6 +667,7 @@ document.getElementById('formPagFuncionario').addEventListener('submit', functio
             criadoEm: new Date().toISOString()
         });
         salvar(db);
+        window._fechamentoComissaoEmCurso = null;
         document.getElementById('formPagFuncionario').reset();
         document.getElementById('pfData').value = hojeISO();
         toast('Pagamento de ' + func.nome + ' registrado.');
@@ -831,13 +851,12 @@ function resolverComissaoLinha(it, f, tipoMao, base) {
         if (it && Number(it.comissaoValor) > 0.009) valor = +Number(it.comissaoValor).toFixed(2);
         return { pct: 0, pctTxt: 'fixo' + (qtd > 1 ? ' × ' + qtd : ''), valor: valor };
     }
-    var pct = typeof pctComissaoPorTipo === 'function'
-        ? pctComissaoPorTipo(f, tipoMao)
-        : (Number(f && (f.comissaoServicoPct != null ? f.comissaoServicoPct : f.comissaoPct)) || 0);
-    if (!(pct > 0) && it && it.comissaoPct != null) {
-        var pctSalvo = Number(it.comissaoPct);
-        if (!isNaN(pctSalvo) && pctSalvo > 0) pct = pctSalvo;
-    }
+    var pctSalvo = it && it.comissaoPct != null && it.comissaoPct !== '' ? Number(it.comissaoPct) : NaN;
+    var pct = !isNaN(pctSalvo)
+        ? pctSalvo
+        : (typeof pctComissaoPorTipo === 'function'
+            ? pctComissaoPorTipo(f, tipoMao)
+            : (Number(f && (f.comissaoServicoPct != null ? f.comissaoServicoPct : f.comissaoPct)) || 0));
     if (isNaN(pct) || pct < 0) pct = 0;
     var valor = +((Number(base) || 0) * pct / 100).toFixed(2);
     return { pct: pct, pctTxt: String(pct) + '%', valor: valor };
@@ -873,71 +892,57 @@ function listarComissoes(filtroFuncId, mesYYYYMM, iniYmd, fimYmd) {
         } catch (e2) {}
     }
     var out = [];
-    (db.atendimentos || []).forEach(function (a) {
-        var d = dataAtendimentoISO(a);
-        if (!d) return;
-        if (foraDoPeriodo(d)) return;
-        (a.itens || []).forEach(function (it) {
-            if (!it) return;
-            var ehMao = (it.tipo || '') === 'mao';
-            var temCom = ehMao || (it.funcionarioId && it.tipoMao) || (Number(it.comissaoValor) > 0.009);
-            if (!temCom) return;
-            var fid = it.funcionarioId ? String(it.funcionarioId) : '';
-            if (!fid) return;
-            if (filtroFuncId && fid !== String(filtroFuncId)) return;
-            var f = funcsMap[fid] || {};
-            var tipoMao = it.tipoMao || (ehMao ? 'servico' : '');
-            var base = Number(it.valor) || 0;
-            var calc = resolverComissaoLinha(it, f, tipoMao, base);
-            var pct = calc.pct;
-            var valor = calc.valor;
-            var descMo = it.desc || (ehMao ? 'Mão de obra' : 'Peça');
-            if (it.tipoMao) descMo = '[' + rotuloTipoMaoComissao(tipoMao) + '] ' + descMo;
-            if (!ehMao) descMo = '[Peça] ' + descMo;
+    function empurrar(doc, campo, origem, dataDoc) {
+        if (typeof itensComissaoDocumento !== 'function') return;
+        itensComissaoDocumento(doc, db, { campoId: campo, origem: origem, funcionarioId: filtroFuncId }).forEach(function (it) {
+            if (foraDoPeriodo(dataDoc)) return;
+            var f = funcsMap[it.funcionarioId] || {};
             out.push({
-                data: d,
-                cliente: a.clienteNome || nomeAtendimento(db, a),
-                placa: a.placa || '',
-                desc: descMo,
-                base: base,
-                pct: pct,
-                pctTxt: calc.pctTxt,
-                valor: valor,
-                funcionarioId: fid,
-                funcionarioNome: f.nome || it.funcionarioNome || '—'
+                data: dataDoc,
+                cliente: doc.clienteNome || (origem === 'venda' ? ('Venda Nº ' + (doc.numero || '')) : (typeof nomeAtendimento === 'function' ? nomeAtendimento(db, doc) : '—')),
+                placa: doc.placa || '',
+                desc: (origem === 'venda' ? '[Venda] ' : '') + it.desc,
+                base: it.baseRecebida,
+                pct: it.pct,
+                pctTxt: it.pctTxt,
+                valor: it.valor,
+                funcionarioId: it.funcionarioId,
+                funcionarioNome: f.nome || '—',
+                chave: it.chave
             });
         });
+    }
+    (db.atendimentos || []).forEach(function (a) {
+        var d = typeof dataAtendimentoISO === 'function' ? dataAtendimentoISO(a) : '';
+        if (!d) return;
+        empurrar(a, 'atendimentoId', 'os', d);
     });
     (db.orcamentos || []).forEach(function (o) {
         if (!o) return;
         var dV = String(o.dataEmissao || o.criadoEm || '').slice(0, 10);
         if (!/^\d{4}-\d{2}-\d{2}$/.test(dV)) return;
-        if (foraDoPeriodo(dV)) return;
-        var fidDoc = o.mecanicoId || o.funcionarioId || '';
-        (o.itens || []).forEach(function (it) {
-            if (!it) return;
-            var ehMao = (it.origem || it.tipo || '') === 'mao';
-            var temCom = ehMao || (it.funcionarioId && it.tipoMao) || (Number(it.comissaoValor) > 0.009);
-            if (!temCom) return;
-            var fid = it.funcionarioId ? String(it.funcionarioId) : String(fidDoc || '');
-            if (!fid) return;
-            if (filtroFuncId && fid !== String(filtroFuncId)) return;
-            var f = funcsMap[fid] || {};
-            var tipoMao = it.tipoMao || 'servico';
-            var base = Number(it.total != null ? it.total : (it.venda != null ? it.venda : it.valor)) || 0;
-            var calc = resolverComissaoLinha(it, f, tipoMao, base);
-            out.push({
-                data: dV,
-                cliente: o.clienteNome || ('Venda Nº ' + (o.numero || '')),
-                placa: o.placa || '',
-                desc: '[Venda] [' + rotuloTipoMaoComissao(tipoMao) + '] ' + (it.desc || (ehMao ? 'Mão de obra' : 'Item')),
-                base: base,
-                pct: calc.pct,
-                pctTxt: calc.pctTxt,
-                valor: calc.valor,
-                funcionarioId: fid,
-                funcionarioNome: f.nome || o.mecanicoNome || o.funcionarioNome || '—'
-            });
+        empurrar(o, 'vendaId', 'venda', dV);
+    });
+    (db.ajustesComissao || []).forEach(function (aj) {
+        if (!aj || aj.periodoAberto !== true) return;
+        var fid = String(aj.funcionarioId || '');
+        if (filtroFuncId && fid !== String(filtroFuncId)) return;
+        var dAj = String(aj.criadoEm || '').slice(0, 10);
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(dAj)) dAj = (typeof hojeISO === 'function' ? hojeISO() : '');
+        if (foraDoPeriodo(dAj)) return;
+        var f = funcsMap[fid] || {};
+        out.push({
+            data: dAj,
+            cliente: 'Ajuste de estorno',
+            placa: '',
+            desc: 'Ajuste após estorno de recebimento já fechado',
+            base: 0,
+            pct: 0,
+            pctTxt: 'ajuste',
+            valor: Number(aj.valor) || 0,
+            funcionarioId: fid,
+            funcionarioNome: f.nome || '—',
+            chave: aj.id
         });
     });
     out.sort(function (a, b) { return String(b.data).localeCompare(String(a.data)); });
@@ -973,7 +978,7 @@ function renderComissoes() {
         if (fa) fa.style.display = 'none';
         filtro = sessaoFuncionarioId;
     } else {
-        hint.textContent = 'Balanço do mês: OS + venda da oficina. A % é a do cadastro do funcionário (ex.: 20%). Escolha o mecânico na mão de obra para aparecer aqui.';
+        hint.textContent = 'Só entra comissão de OS/venda com recebimento ativo, no percentual gravado no item. Estorno depois do fechamento aparece como ajuste.';
         var fa2 = document.getElementById('comFiltrosAdmin');
         if (fa2) fa2.style.display = '';
         var sel = document.getElementById('comFuncFiltro');

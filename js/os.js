@@ -411,32 +411,24 @@ function aplicarBaixaEstoqueOs(db, payload, existente) {
     if (!payload) return [];
     var avisos = [];
     avisos.baixou = [];
-    var ja = {};
-    /* Só considera baixa já feita se a OS gravou o mapa. Vazio/ausente = nunca baixou
-       (não reconstruir pelos itens, senão alinhamento em MO nunca desconta). */
-    if (existente && existente.estoqueBaixado && typeof existente.estoqueBaixado === 'object' &&
-        Object.keys(existente.estoqueBaixado).length) {
-        ja = existente.estoqueBaixado;
-    }
     var preciso = mapaNecessidadeEstoqueOs(payload.itens, db);
-    var ids = {};
-    Object.keys(ja).forEach(function (k) { ids[k] = true; });
-    Object.keys(preciso).forEach(function (k) { ids[k] = true; });
-    Object.keys(ids).forEach(function (pid) {
-        var delta = (preciso[pid] || 0) - (Number(ja[pid]) || 0);
-        if (!delta) return;
-        var pi = (db.produtos || []).findIndex(function (p) { return p && String(p.id) === String(pid); });
-        if (pi < 0) return;
-        var atual = Number(db.produtos[pi].qtd) || 0;
-        var nomeP = db.produtos[pi].nome || 'produto';
-        if (delta > 0 && atual < delta) {
-            avisos.push(nomeP + ' (tinha ' + atual + ')');
-        }
-        var novo = atual - delta;
-        db.produtos[pi].qtd = Math.round(Math.max(0, novo) * 1000) / 1000;
-        db.produtos[pi].atualizadoEm = new Date().toISOString();
-        if (delta > 0) avisos.baixou.push(nomeP + ' −' + delta);
-    });
+    if (existente && existente.estoqueBaixado == null && String(existente.status || '') !== 'Agendado' && existente.estoqueDevolvido !== true) {
+        existente = Object.assign({}, existente, { estoqueBaixado: mapaNecessidadeEstoqueOs(existente.itens, db) });
+    }
+    if (typeof aplicarEstoqueOsRegras === 'function') {
+        var antes = {};
+        Object.keys(preciso).forEach(function (pid) {
+            var p = (db.produtos || []).find(function (x) { return x && String(x.id) === String(pid); });
+            antes[pid] = p ? Number(p.qtd) || 0 : 0;
+        });
+        aplicarEstoqueOsRegras(db, payload, existente, preciso);
+        Object.keys(preciso).forEach(function (pid) {
+            var p = (db.produtos || []).find(function (x) { return x && String(x.id) === String(pid); });
+            var agora = p ? Number(p.qtd) || 0 : 0;
+            if (agora < (antes[pid] || 0)) avisos.baixou.push((p && p.nome) || pid);
+        });
+        return avisos;
+    }
     payload.estoqueBaixado = preciso;
     return avisos;
 }
@@ -613,7 +605,7 @@ function htmlLinhaItemOs(it, idx) {
     var dadosLinha = it.funcionarioId ? obterDadosComissaoFuncionario(it.funcionarioId, tipoMaoLinha) : { pct: 0, valorFixo: 0, nome: '' };
     var pctLinha = Number(it.comissaoPct);
     if (isNaN(pctLinha)) pctLinha = 0;
-    if (!ehTipoMaoAmortOriginal(tipoMaoLinha) && it.funcionarioId && pctLinha <= 0 && dadosLinha.pct > 0) {
+    if (!ehTipoMaoAmortOriginal(tipoMaoLinha) && it.funcionarioId && (it.comissaoPct == null || it.comissaoPct === '') && dadosLinha.pct > 0) {
         pctLinha = dadosLinha.pct;
         it.comissaoPct = pctLinha;
         if (!it.funcionarioNome) it.funcionarioNome = dadosLinha.nome;
@@ -806,7 +798,8 @@ function recalcularComissaoItemOs(it) {
     }
     var dados = obterDadosComissaoFuncionario(it.funcionarioId, it.tipoMao);
     if (!it.funcionarioNome) it.funcionarioNome = dados.nome;
-    it.comissaoPct = ehTipoMaoAmortOriginal(it.tipoMao) ? 0 : (dados.pct || it.comissaoPct || 0);
+    if (ehTipoMaoAmortOriginal(it.tipoMao)) it.comissaoPct = 0;
+    else if (it.comissaoPct == null || it.comissaoPct === '') it.comissaoPct = dados.pct || 0;
     it.comissaoValor = valorComissaoDoItemMao(it, dados);
 }
 
@@ -999,8 +992,11 @@ function pctComissaoPorTipo(f, tipo) {
     else if (t === 'amortecedor') pct = Number(f.comissaoAmortecedorPct);
     else pct = Number(f.comissaoServicoPct != null ? f.comissaoServicoPct : f.comissaoPct);
     if (isNaN(pct) || pct < 0) pct = 0;
-    /* legado: só tinha comissaoPct */
-    if (pct <= 0 && f.comissaoPct != null) {
+    /* legado só entra se o tipo ainda não tem percentual próprio, inclusive 0% */
+    var campoTipo = t === 'alinhamento'
+        ? f.comissaoAlinhamentoPct
+        : (t === 'amortecedor' ? f.comissaoAmortecedorPct : f.comissaoServicoPct);
+    if ((campoTipo == null || campoTipo === '') && pct <= 0 && f.comissaoPct != null) {
         var leg = Number(f.comissaoPct);
         if (!isNaN(leg) && leg > 0) pct = leg;
     }
@@ -1041,7 +1037,8 @@ function valorComissaoDoItemMao(it, dados) {
         var vFix = it && it.comissaoValor != null ? Number(it.comissaoValor) : 0;
         return vFix > 0 ? +vFix.toFixed(2) : 0;
     }
-    var pct = (dados && Number(dados.pct) > 0) ? Number(dados.pct) : (it && Number(it.comissaoPct)) || 0;
+    var pctItem = it && it.comissaoPct != null && it.comissaoPct !== '' ? Number(it.comissaoPct) : NaN;
+    var pct = !isNaN(pctItem) ? pctItem : ((dados && dados.pct != null) ? Number(dados.pct) || 0 : 0);
     return calcularValorComissaoMao(it && it.valor, pct);
 }
 
@@ -1432,7 +1429,7 @@ async function salvarAtendimentoAtual() {
                 it.comissaoValor = valorComissaoDoItemMao(it, dCom);
                 return;
             }
-            if (!(Number(it.comissaoPct) > 0) && dCom.pct > 0) it.comissaoPct = dCom.pct;
+            if (it.comissaoPct == null || it.comissaoPct === '') it.comissaoPct = dCom.pct || 0;
         }
         if (ehTipoMaoAmortOriginal(it.tipoMao)) {
             it.comissaoPct = 0;
@@ -1535,7 +1532,11 @@ async function salvarAtendimentoAtual() {
         limparExcluido(db, 'atendimentos', payload.id);
         var avisosEst = aplicarBaixaEstoqueOs(db, payload, existente);
         var ixPay = (db.atendimentos || []).findIndex(function (a) { return a && String(a.id) === String(payload.id); });
-        if (ixPay >= 0) db.atendimentos[ixPay].estoqueBaixado = payload.estoqueBaixado || {};
+        if (ixPay >= 0) {
+            db.atendimentos[ixPay].estoqueBaixado = payload.estoqueBaixado || {};
+            db.atendimentos[ixPay].estoqueReservado = payload.estoqueReservado || {};
+            db.atendimentos[ixPay].estoqueDevolvido = payload.estoqueDevolvido === true;
+        }
         salvar(db);
         var saidaAntes = existente ? dataISODia(existente.saida) : '';
         var saidaNova = dataISODia(payload.saida);
@@ -1645,7 +1646,7 @@ function editarAtendimento(id, placaHint) {
             if (!nome) nome = dados.nome;
             if (ehTipoMaoAmortOriginal(tipoMao)) {
                 pct = 0;
-            } else if (isNaN(pct) || pct <= 0) pct = dados.pct;
+            } else if (isNaN(pct)) pct = dados.pct;
         }
         if (isNaN(pct)) pct = 0;
         var valorMo = Number(it.valor) || 0;
@@ -1669,7 +1670,11 @@ function editarAtendimento(id, placaHint) {
             funcionarioId: fid,
             funcionarioNome: nome,
             comissaoPct: pct,
-            comissaoValor: comVal
+            comissaoValor: comVal,
+            produtoId: it.produtoId || '',
+            baixaEstoque: !!it.baixaEstoque,
+            codigo: it.codigo || '',
+            unidade: it.unidade || ''
         };
         if ((row.tipo || 'peca') !== 'mao') normalizarPecaItem(row);
         return row;
@@ -1721,6 +1726,10 @@ function excluirAtendimento(id) {
     }
     if (!confirm('Excluir este atendimento?')) return;
     var db = carregar();
+    var osEx = (db.atendimentos || []).find(function (a) { return a && String(a.id) === String(id); });
+    if (osEx && typeof devolverEstoqueDocumento === 'function') {
+        devolverEstoqueDocumento(db, osEx, { docTipo: 'os', motivo: 'exclusao OS', quando: new Date().toISOString() });
+    }
     marcarExcluido(db, 'atendimentos', id);
     db.atendimentos = db.atendimentos.filter(function (a) { return a.id !== id; });
     salvar(db);
@@ -1769,8 +1778,14 @@ function alterarStatusAtendimento(id, novoStatus) {
         }
         a.agendadoPara = d;
     }
+    var estoqueAntes = {
+        status: a.status,
+        estoqueBaixado: Object.assign({}, a.estoqueBaixado || {}),
+        estoqueReservado: Object.assign({}, a.estoqueReservado || {})
+    };
     a.status = novoStatus;
     a.atualizadoEm = new Date().toISOString();
+    if (typeof aplicarBaixaEstoqueOs === 'function') aplicarBaixaEstoqueOs(db, a, estoqueAntes);
     salvar(db);
     toast(novoStatus === 'Agendado'
         ? 'Agendado para ' + fmtData(a.agendadoPara)

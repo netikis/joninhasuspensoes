@@ -4275,8 +4275,12 @@ function excluirDocumentoVenda(id) {
         if (typeof cancelarVendaRecebidaComEstorno === 'function') cancelarVendaRecebidaComEstorno(id, motivoVd);
         return;
     }
-    if (!confirm('Excluir esta venda? (não estorna estoque automaticamente)')) return;
+    if (!confirm('Excluir esta venda?')) return;
     var db2 = carregar();
+    var vendaEx = (db2.orcamentos || []).find(function (x) { return x && String(x.id) === String(id); });
+    if (vendaEx && typeof devolverEstoqueDocumento === 'function') {
+        devolverEstoqueDocumento(db2, vendaEx, { docTipo: 'venda', motivo: 'exclusao venda', quando: new Date().toISOString() });
+    }
     var idEx = String(id);
     if (canalVendas !== 'interno' && typeof marcarExcluido === 'function') marcarExcluido(db2, 'orcamentos', idEx);
     db2.orcamentos = (db2.orcamentos || []).filter(function (x) { return String(x.id) !== idEx; });
@@ -7688,10 +7692,13 @@ function recalcularComissaoItemVenda(it) {
         }
         return;
     }
-    var dadosMo = { pct: Number(it.comissaoPct) || 0, valorFixo: 0, nome: it.funcionarioNome || '' };
+    var pctJa = it.comissaoPct != null && it.comissaoPct !== '';
+    var dadosMo = { pct: pctJa ? Number(it.comissaoPct) || 0 : 0, valorFixo: 0, nome: it.funcionarioNome || '' };
     if (typeof obterDadosComissaoFuncionario === 'function') {
-        dadosMo = obterDadosComissaoFuncionario(it.funcionarioId, tipoMao);
-        if (!it.funcionarioNome) it.funcionarioNome = dadosMo.nome;
+        var dadosCad = obterDadosComissaoFuncionario(it.funcionarioId, tipoMao);
+        if (!it.funcionarioNome) it.funcionarioNome = dadosCad.nome;
+        dadosMo.valorFixo = dadosCad.valorFixo;
+        if (!pctJa) dadosMo.pct = dadosCad.pct || 0;
     }
     var q = Math.max(1, Number(it.qtd) || 1);
     var base = Number(it.total != null ? it.total : ((Number(it.venda) || 0) * q)) || 0;
@@ -7941,8 +7948,31 @@ document.getElementById('btnVdFinalizar').addEventListener('click', function () 
         return;
     }
 
-    /* Baixa de estoque — só em VENDA nova (edição não recalcula estoque). */
-    if (tipo === 'VENDA' && !editando) {
+    /* Baixa de estoque da venda: item que continua não devolve; removido devolve; novo baixa. */
+    var estoqueBaixadoVenda = null;
+    if (tipo === 'VENDA' && typeof aplicarEstoqueVendaRegras === 'function') {
+        var docEstoque = { id: editando ? docExistente.id : 'nova', tipo: 'VENDA', itens: carrinhoVenda };
+        var precisoVd = mapaNecessidadeVenda(docEstoque);
+        var jaVd = editando && docExistente
+            ? (docExistente.estoqueBaixado != null ? docExistente.estoqueBaixado : mapaNecessidadeVenda(docExistente))
+            : {};
+        var faltaVd = null;
+        Object.keys(precisoVd).forEach(function (pidVd) {
+            var deltaVd = (Number(precisoVd[pidVd]) || 0) - (Number(jaVd[pidVd]) || 0);
+            if (!(deltaVd > 0) || faltaVd) return;
+            var prodVd = (db.produtos || []).find(function (p) { return p && String(p.id) === String(pidVd); });
+            var temVd = prodVd ? Number(prodVd.qtd) || 0 : 0;
+            if (!prodVd || deltaVd > temVd + 0.0001) faltaVd = prodVd || { nome: pidVd, qtd: 0, unidade: 'un' };
+        });
+        if (faltaVd) {
+            toast('Estoque disponível do produto ' + (faltaVd.nome || '') + ': ' +
+                fmtQtdEstoque(Number(faltaVd.qtd) || 0, faltaVd.unidade || 'un') +
+                ' — insuficiente para finalizar.');
+            return;
+        }
+        aplicarEstoqueVendaRegras(db, docEstoque, editando ? docExistente : null);
+        estoqueBaixadoVenda = docEstoque.estoqueBaixado || {};
+    } else if (tipo === 'VENDA' && !editando) {
         var necessidade = {};
         for (var i = 0; i < carrinhoVenda.length; i++) {
             var it = carrinhoVenda[i];
@@ -8018,7 +8048,9 @@ document.getElementById('btnVdFinalizar').addEventListener('click', function () 
             || dataISODia(editando && docExistente && docExistente.dataEmissao)
             || hojeISO()
         ),
-        atualizadoEm: new Date().toISOString()
+        atualizadoEm: new Date().toISOString(),
+        estoqueBaixado: estoqueBaixadoVenda || (editando && docExistente ? docExistente.estoqueBaixado : undefined),
+        estoqueDevolvido: false
     };
     if (!db.orcamentos) db.orcamentos = [];
     if (editando) {
@@ -9226,28 +9258,17 @@ function dataCorteVendaISO(o, mapaPag) {
 function comissaoItensAtendimento(a) {
     var total = 0;
     var soMao = 0;
+    var dbComissaoDoc = (typeof carregarMain === 'function') ? carregarMain() : null;
     (a && a.itens || []).forEach(function (it) {
         if (!it) return;
         var ehMao = itemEhMao(it);
         var temCom = ehMao || (it.funcionarioId && it.tipoMao) || (Number(it.comissaoValor) > 0.009);
         if (!temCom) return;
         if (!it.funcionarioId) return;
-        var pct = it.comissaoPct != null ? Number(it.comissaoPct) : NaN;
-        if ((isNaN(pct) || pct <= 0) && typeof obterDadosComissaoFuncionario === 'function') {
-            var d = obterDadosComissaoFuncionario(it.funcionarioId, it.tipoMao || 'servico');
-            if (d && d.pct > 0) pct = d.pct;
-        }
-        if (isNaN(pct) || pct < 0) pct = 0;
-        var base = Number(it.valor) || 0;
-        var valorSalvo = it.comissaoValor != null ? Number(it.comissaoValor) : NaN;
-        var valor = (!isNaN(valorSalvo) && valorSalvo > 0)
-            ? +valorSalvo.toFixed(2)
-            : (typeof calcularValorComissaoMao === 'function'
-                ? calcularValorComissaoMao(base, pct)
-                : +(base * pct / 100).toFixed(2));
-        if (!(valor > 0) && pct > 0 && base > 0) {
-            valor = +(base * pct / 100).toFixed(2);
-        }
+        var cheia = typeof comissaoCheiaItem === 'function' ? comissaoCheiaItem(it) : { valor: Number(it.comissaoValor) || 0 };
+        var prop = typeof proporcaoRecebidaDoc === 'function' ? proporcaoRecebidaDoc(a, dbComissaoDoc, 'atendimentoId') : (typeof docEstaPago === 'function' && docEstaPago(a) ? 1 : 0);
+        if (typeof documentoGeraComissao === 'function' && !documentoGeraComissao(a, dbComissaoDoc, 'atendimentoId')) prop = 0;
+        var valor = +((Number(cheia.valor) || 0) * prop).toFixed(2);
         total += valor || 0;
         if (ehMao) soMao += valor || 0;
     });
@@ -9370,23 +9391,11 @@ function calcularRelatorioOficina(periodo) {
             if (!temCom) return;
             var fid = it.funcionarioId || (ehMao ? (o.mecanicoId || o.funcionarioId) : '');
             if (!fid) return;
-            var tipoMao = it.tipoMao || (ehMao ? 'servico' : '');
-            var qtd = Math.max(1, Number(it.qtd) || 1);
-            var valorLinha = 0;
-            var salvo = Number(it.comissaoValor);
-            if (!isNaN(salvo) && salvo > 0.009) {
-                valorLinha = +salvo.toFixed(2);
-            } else if (typeof obterDadosComissaoFuncionario === 'function') {
-                var dCom = obterDadosComissaoFuncionario(fid, tipoMao || 'servico');
-                if (typeof ehTipoMaoAmortOriginal === 'function' && ehTipoMaoAmortOriginal(tipoMao)) {
-                    valorLinha = +((Number(dCom.valorFixo) || 0) * qtd).toFixed(2);
-                } else {
-                    var pct = Number(it.comissaoPct);
-                    if (!(pct > 0)) pct = (dCom && dCom.pct) || 0;
-                    var base = Number(it.total != null ? it.total : it.venda) || 0;
-                    if (pct > 0 && base > 0) valorLinha = +(base * pct / 100).toFixed(2);
-                }
-            }
+            var itemCalc = Object.assign({}, it, { funcionarioId: fid });
+            var cheiaVd = typeof comissaoCheiaItem === 'function' ? comissaoCheiaItem(itemCalc) : { valor: Number(it.comissaoValor) || 0 };
+            var propVd = typeof proporcaoRecebidaDoc === 'function' ? proporcaoRecebidaDoc(o, db, 'vendaId') : (pagoV ? 1 : 0);
+            if (typeof documentoGeraComissao === 'function' && !documentoGeraComissao(o, db, 'vendaId')) propVd = 0;
+            var valorLinha = +((Number(cheiaVd.valor) || 0) * propVd).toFixed(2);
             comV += valorLinha;
             if (ehMao) comVMao += valorLinha;
         });
@@ -9395,7 +9404,7 @@ function calcularRelatorioOficina(periodo) {
         mao += t.mao;
         comissao += comV;
         custoPecas += Number(t.custoPecas) || Math.max(0, (Number(t.pecas) || 0) - (Number(t.ganhoPecas) || 0));
-        var pagoV = docEstaPago(o);
+        var pagoV = typeof documentoGeraComissao === 'function' ? documentoGeraComissao(o, db, 'vendaId') : docEstaPago(o);
         var maoCasaV = Math.max(0, t.mao - comVMao);
         if (pagoV) {
             pecasPago += t.pecas;
