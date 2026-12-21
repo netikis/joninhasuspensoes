@@ -1847,33 +1847,15 @@ function atualizarKPIs(db) {
     var cfg = db.caixaConfig || { inicialBalcao: 0, inicialBanco: 0 };
     var hojeKpi = (typeof hojeISO === 'function') ? hojeISO() : new Date().toISOString().slice(0, 10);
     var iniMesKpi = hojeKpi.slice(0, 7) + '-01';
-    var mesKpi = (typeof totaisMesCorrentePainel === 'function') ? totaisMesCorrentePainel(db) : null;
-    var somarMes = (typeof somarListaPeriodo === 'function')
-        ? function (lista, tipo) { return somarListaPeriodo(lista, tipo, iniMesKpi, hojeKpi); }
-        : function (lista, tipo) {
-            return (lista || []).filter(function (x) {
-                if (!x || x.tipo !== tipo) return false;
-                if (typeof lancamentoAtivoNoCaixa === 'function' && !lancamentoAtivoNoCaixa(x)) return false;
-                return true;
-            }).reduce(function (s, x) { return s + (Number(x.valor) || 0); }, 0);
-        };
-    var entradas = mesKpi ? mesKpi.entradas : (somarMes(db.caixa, 'entrada') + somarMes(db.caixaBanco, 'entrada'));
-    var saidas = mesKpi ? mesKpi.saidas : (somarMes(db.caixa, 'saida') + somarMes(db.caixaBanco, 'saida'));
+    var mesKpi = (typeof totaisCaixaUnico === 'function')
+        ? totaisCaixaUnico(db, { modo: 'periodo', inicio: iniMesKpi, fim: hojeKpi, incluirAbertura: false })
+        : ((typeof totaisMesCorrentePainel === 'function') ? totaisMesCorrentePainel(db) : null);
+    var entradas = mesKpi ? mesKpi.entradas : 0;
+    var saidas = mesKpi ? mesKpi.saidas : 0;
     var painelKpi = (typeof totaisPainelCaixa === 'function') ? totaisPainelCaixa(db) : null;
-    var pendOcultas = (painelKpi && painelKpi.cfg && painelKpi.cfg.pendOcultasPainel) || {};
-    var pendentes = (db.pendentes || []).filter(function (p) {
-        if (!p || p.status === 'pago' || p.status === 'cancelado' || pendOcultas[p.id]) return false;
-        if (p.atendimentoId) {
-            var osK = (db.atendimentos || []).find(function (x) { return x && String(x.id) === String(p.atendimentoId); });
-            if (osK && typeof saldoAbertoAtendimento === 'function' && !(saldoAbertoAtendimento(osK) > 0.009)) return false;
-        }
-        if (p.vendaId) {
-            var vdK = (db.orcamentos || []).find(function (x) { return x && String(x.id) === String(p.vendaId); });
-            if (vdK && typeof saldoAbertoVendaDoc === 'function' && !(saldoAbertoVendaDoc(vdK) > 0.009)) return false;
-        }
-        return true;
-    });
-    var totPend = pendentes.reduce(function (s, p) { return s + (Number(p.valor) || 0); }, 0);
+    var contasKpi = (typeof totalContasReceber === 'function') ? totalContasReceber(db) : { total: 0, qtd: 0 };
+    var totPend = contasKpi.total;
+    var pendentes = { length: contasKpi.qtd };
     setTxt('kpiInicioEntradas', moeda(entradas));
     setTxt('kpiInicioSaidas', moeda(saidas));
     var mesNomeKpi = (typeof rotuloMesYm === 'function') ? rotuloMesYm(hojeKpi.slice(0, 7)) : hojeKpi.slice(0, 7);
@@ -9571,21 +9553,17 @@ function totaisOficinaNoCaixaHoje(db, hoje) {
 function resumoGeralPeriodoOficina(per, r) {
     var db = carregarMain();
     var ini = per.inicio, fim = per.fim;
-    var somar = function (lista, tipo) {
-        return (typeof somarListaPeriodo === 'function') ? somarListaPeriodo(lista, tipo, ini, fim) : 0;
-    };
-    var pend = (db.pendentes || []).filter(function (p) {
-        if (!p || p.status === 'pago' || p.status === 'cancelado') return false;
-        var d = String(p.criadoEm || p.data || '').slice(0, 10);
-        return !/^\d{4}-\d{2}-\d{2}$/.test(d) || (d >= ini && d <= fim);
-    });
+    var totPer = (typeof totaisCaixaUnico === 'function')
+        ? totaisCaixaUnico(db, { modo: 'periodo', inicio: ini, fim: fim, incluirAbertura: false })
+        : { entradas: 0, saidas: 0 };
+    var contas = (typeof totalContasReceber === 'function') ? totalContasReceber(db) : { total: 0, qtd: 0 };
     var custo = Number(r.custoPecas);
     if (!isFinite(custo) || custo <= 0) custo = Math.max(0, (Number(r.pecas) || 0) - (Number(r.ganho) || 0));
     return {
-        entradas: somar(db.caixa, 'entrada') + somar(db.caixaBanco, 'entrada'),
-        saidas: somar(db.caixa, 'saida') + somar(db.caixaBanco, 'saida'),
-        pendentes: pend.reduce(function (s, p) { return s + (Number(p.valor) || 0); }, 0),
-        qtdPend: pend.length,
+        entradas: totPer.entradas,
+        saidas: totPer.saidas,
+        pendentes: contas.total,
+        qtdPend: contas.qtd,
         ganho: (Number(r.ganho) || 0) + (Number(r.mao) || 0),
         custo: custo
     };

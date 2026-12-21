@@ -147,6 +147,7 @@ var ctx = {
 ctx.window = ctx;
 vm.createContext(ctx);
 vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'js', 'caixa-estorno.js'), 'utf8'), ctx);
+vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'js', 'caixa-totais.js'), 'utf8'), ctx);
 vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'js', 'caixa.js'), 'utf8'), ctx);
 
 var itens = ctx.coletarItensRelatorioMensal(db, 'geral', '12/2026');

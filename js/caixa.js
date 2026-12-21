@@ -251,22 +251,20 @@ function somarListaPeriodoFiltro(lista, tipo, ini, fim, pred) {
 function totaisMesCorrentePainel(db) {
     db = db || ((typeof carregarMain === 'function') ? carregarMain() : carregar());
     var per = periodoMesCorrente();
-    function soma(lista, tipo, pred) {
-        return somarListaPeriodoFiltro(lista, tipo, per.inicio, per.fim, pred);
-    }
-    var naoSangria = function (x) { return !lancamentoEhSangria(x); };
-    var soSangria = function (x) { return lancamentoEhSangria(x); };
-    var entradasBrutas = soma(db.caixa, 'entrada') + soma(db.caixaBanco, 'entrada');
-    var saidas = soma(db.caixa, 'saida', naoSangria) + soma(db.caixaBanco, 'saida', naoSangria);
-    var sangrias = soma(db.caixa, 'saida', soSangria) + soma(db.caixaBanco, 'saida', soSangria);
+    var tot = (typeof totaisCaixaUnico === 'function')
+        ? totaisCaixaUnico(db, { modo: 'periodo', inicio: per.inicio, fim: per.fim, incluirAbertura: false })
+        : null;
+    var sangrias = somarListaPeriodoFiltro(db.caixa, 'saida', per.inicio, per.fim, lancamentoEhSangria) +
+        somarListaPeriodoFiltro(db.caixaBanco, 'saida', per.inicio, per.fim, lancamentoEhSangria);
     return {
         inicio: per.inicio,
         fim: per.fim,
         ym: per.ym,
-        entradasBrutas: entradasBrutas,
+        entradasBrutas: tot ? tot.entradas : 0,
         sangrias: sangrias,
-        entradas: Math.max(0, +(entradasBrutas - sangrias).toFixed(2)),
-        saidas: saidas
+        entradas: tot ? tot.entradas : 0,
+        saidas: tot ? tot.saidas : 0,
+        saldo: tot ? tot.saldo : 0
     };
 }
 window.totaisMesCorrentePainel = totaisMesCorrentePainel;
@@ -274,28 +272,36 @@ window.ultimoDiaMesAnteriorISO = ultimoDiaMesAnteriorISO;
 window.lancamentoEhSangria = lancamentoEhSangria;
 
 function totaisPainelLista(lista, baseEnt, baseSai, inicial) {
-    var brutasE = somarLista(lista, 'entrada');
-    var brutasS = somarLista(lista, 'saida');
-    var entradas = Math.max(0, brutasE - (Number(baseEnt) || 0));
-    var saidas = Math.max(0, brutasS - (Number(baseSai) || 0));
-    var ini = Number(inicial) || 0;
+    var fakeDb = { caixa: lista || [], caixaBanco: [], caixaConfig: { inicialBalcao: Number(inicial) || 0 } };
+    var tot = (typeof totaisCaixaUnico === 'function')
+        ? totaisCaixaUnico(fakeDb, { modo: 'aberto', incluirAbertura: true }).balcao
+        : { inicial: Number(inicial) || 0, entradas: somarLista(lista, 'entrada'), saidas: somarLista(lista, 'saida'), saldo: 0, ajustes: 0 };
+    if (!(typeof totaisCaixaUnico === 'function')) tot.saldo = tot.inicial + tot.entradas - tot.saidas;
     return {
-        brutasE: brutasE,
-        brutasS: brutasS,
-        inicial: ini,
-        entradas: entradas,
-        saidas: saidas,
-        saldo: ini + entradas - saidas
+        brutasE: tot.entradas,
+        brutasS: tot.saidas,
+        inicial: tot.inicial,
+        entradas: tot.entradas,
+        saidas: tot.saidas,
+        ajustes: tot.ajustes || 0,
+        saldo: tot.saldo
     };
 }
 
 function totaisPainelCaixa(db) {
     db = db || ((typeof carregarMain === 'function') ? carregarMain() : carregar());
     var cfg = getCaixaConfig(db);
+    var tot = (typeof totaisCaixaUnico === 'function')
+        ? totaisCaixaUnico(db, { modo: 'aberto', incluirAbertura: true })
+        : { balcao: totaisPainelLista(db.caixa, 0, 0, cfg.inicialBalcao), banco: totaisPainelLista(db.caixaBanco, 0, 0, cfg.inicialBanco) };
     return {
         cfg: cfg,
-        balcao: totaisPainelLista(db.caixa, cfg.basePainelEntradas, cfg.basePainelSaidas, cfg.inicialBalcao),
-        banco: totaisPainelLista(db.caixaBanco, cfg.basePainelEntradasBanco, cfg.basePainelSaidasBanco, cfg.inicialBanco)
+        balcao: tot.balcao,
+        banco: tot.banco,
+        ajustesLista: tot.ajustesLista || [],
+        entradas: tot.entradas,
+        saidas: tot.saidas,
+        saldo: tot.saldo
     };
 }
 
@@ -321,6 +327,7 @@ function ganhoCustoAcumulado(fim) {
 }
 
 function totalPendentesAbertos(db) {
+    if (typeof totalContasReceber === 'function') return totalContasReceber(db).total;
     return (db.pendentes || []).filter(function (p) {
         return typeof pendenteContaNoTotal === 'function' ? pendenteContaNoTotal(p) : (p && p.status !== 'pago');
     }).reduce(function (s, p) { return s + (Number(p.valor) || 0); }, 0);
@@ -351,15 +358,12 @@ function aplicarZerarCardsExtras(db, cfg, op, fim) {
 function aplicarZerarPaineisCaixa(db, opcoes) {
     var op = normalizarOpcoesZerar(opcoes);
     var cfg = getCaixaConfig(db);
-    if (op.entradas) {
-        cfg.inicialBalcao = 0;
-        cfg.inicialBanco = 0;
-        cfg.basePainelEntradas = somarLista(db.caixa, 'entrada');
-        cfg.basePainelEntradasBanco = somarLista(db.caixaBanco, 'entrada');
-    }
-    if (op.saidas) {
-        cfg.basePainelSaidas = somarLista(db.caixa, 'saida');
-        cfg.basePainelSaidasBanco = somarLista(db.caixaBanco, 'saida');
+    if (op.entradas || op.saidas) {
+        var corte = (typeof coletarLancamentosPeriodo === 'function')
+            ? coletarLancamentosPeriodo(db, '', '')
+            : { ids: [] };
+        cfg.cortePainelIds = corte.ids || [];
+        cfg.cortePainelEm = new Date().toISOString();
     }
     aplicarZerarCardsExtras(db, cfg, op, '');
     var hoje = (typeof hojeISO === 'function') ? hojeISO() : new Date().toISOString().slice(0, 10);
@@ -1090,7 +1094,7 @@ function renderCaixa() {
     if (typeof lancamentoAtivoNoCaixa === 'function') {
         lista = lista.filter(lancamentoAtivoNoCaixa);
     }
-    var painelCx = totaisPainelLista(lista, cfg.basePainelEntradas, cfg.basePainelSaidas, cfg.inicialBalcao);
+    var painelCx = totaisPainelCaixa(db).balcao;
     var elIni = document.getElementById('cxInicial');
     if (elIni) elIni.textContent = moeda(painelCx.inicial);
     document.getElementById('cxEntradas').textContent = moeda(painelCx.entradas);
@@ -1637,7 +1641,7 @@ function renderCaixaBanco() {
     if (typeof lancamentoAtivoNoCaixa === 'function') {
         lista = lista.filter(lancamentoAtivoNoCaixa);
     }
-    var painelBk = totaisPainelLista(lista, cfg.basePainelEntradasBanco, cfg.basePainelSaidasBanco, cfg.inicialBanco);
+    var painelBk = totaisPainelCaixa(db).banco;
     var elBkIni = document.getElementById('bkInicial');
     if (elBkIni) elBkIni.textContent = moeda(painelBk.inicial);
     document.getElementById('bkEntradas').textContent = moeda(painelBk.entradas);
@@ -2021,7 +2025,7 @@ function renderPendentes() {
             return blob.join(' ').toLowerCase().indexOf(qBusca) > -1;
         });
     }
-    var total = lista.reduce(function (s, p) { return s + (Number(p.valor) || 0); }, 0);
+    var total = (typeof totalContasReceber === 'function') ? totalContasReceber(db).total : lista.reduce(function (s, p) { return s + (Number(p.valor) || 0); }, 0);
     document.getElementById('pdTotal').textContent = moeda(total);
     document.getElementById('pdQtd').textContent = String(lista.length);
     ligarOrdemPendentes();
@@ -2513,7 +2517,7 @@ function coletarItensRelatorioMensal(db, filtro, mesAno) {
     return itens;
 }
 
-function montarHtmlSecoesRelatorioMes(itens, filtro) {
+function montarHtmlSecoesRelatorioMes(itens, filtro, totaisFixos) {
     var totE = 0, totS = 0, totP = 0;
     var linE = '', linS = '', linP = '';
     itens.forEach(function (item) {
@@ -2542,6 +2546,15 @@ function montarHtmlSecoesRelatorioMes(itens, filtro) {
     if (!linS) linS = '<tr><td colspan="5" style="padding:10px;text-align:center;color:#777">Nenhuma saída neste período.</td></tr>';
     if (!linP) linP = '<tr><td colspan="5" style="padding:10px;text-align:center;color:#777">Nenhum pendente neste período.</td></tr>';
 
+    var abertura = 0;
+    var saldoMes = totE - totS;
+    if (totaisFixos) {
+        totE = Number(totaisFixos.entradas) || 0;
+        totS = Number(totaisFixos.saidas) || 0;
+        if (totaisFixos.pendentes != null) totP = Number(totaisFixos.pendentes) || 0;
+        abertura = Number(totaisFixos.inicial) || 0;
+        saldoMes = totaisFixos.saldo != null ? Number(totaisFixos.saldo) : (abertura + totE - totS);
+    }
     var resumo;
     if (filtro === 'pendentes') {
         resumo =
@@ -2554,7 +2567,7 @@ function montarHtmlSecoesRelatorioMes(itens, filtro) {
             '<div class="resumo">' +
             '<div class="resumo-box" style="color:#27ae60">RECEBIMENTOS / ENTRADAS<b>' + moeda(totE) + '</b></div>' +
             '<div class="resumo-box" style="color:#e74c3c">PAGAMENTOS / SAÍDAS<b>' + moeda(totS) + '</b></div>' +
-            '<div class="resumo-box" style="color:#2980b9">SALDO LÍQUIDO DO MÊS<b>' + moeda(totE - totS) + '</b></div>' +
+            '<div class="resumo-box" style="color:#2980b9">SALDO LÍQUIDO DO MÊS<b>' + moeda(saldoMes) + '</b></div>' +
             '</div>';
     }
 
@@ -2583,7 +2596,7 @@ function montarHtmlSecoesRelatorioMes(itens, filtro) {
         totEntradas: totE,
         totSaidas: totS,
         totPendentes: totP,
-        saldo: totE - totS
+        saldo: saldoMes
     };
 }
 
@@ -2665,7 +2678,16 @@ function montarHtmlRelatorioMensal(filtro, mesAnoFixo) {
         alert('Nenhum registro encontrado para o período: ' + mesAno);
         return null;
     }
-    var montado = montarHtmlSecoesRelatorioMes(itens, filtro);
+    var totMesRel = (typeof totaisCaixaUnico === 'function')
+        ? totaisCaixaUnico(db, { modo: 'periodo', inicio: ini, fim: fim, incluirAbertura: true })
+        : null;
+    var montado = montarHtmlSecoesRelatorioMes(itens, filtro, totMesRel ? {
+        entradas: totMesRel.entradas,
+        saidas: totMesRel.saidas,
+        inicial: totMesRel.inicial,
+        saldo: totMesRel.saldo,
+        pendentes: (typeof totalContasReceber === 'function') ? totalContasReceber(db).total : null
+    } : null);
     var titulo = REL_MES_TITULOS[filtro] || REL_MES_TITULOS.geral;
     var blocoTopo = (filtro === 'geral')
         ? htmlBlocoOficinaMes(of, nAtend)
@@ -3679,15 +3701,12 @@ function renderRelatorioCaixa() {
     var db = carregar();
     var hoje = hojeISO();
     var iniMes = hoje.slice(0, 7) + '-01';
-    var balEnt = somarListaPeriodo(db.caixa, 'entrada', iniMes, hoje);
-    var balSai = somarListaPeriodo(db.caixa, 'saida', iniMes, hoje);
-    var banEnt = somarListaPeriodo(db.caixaBanco, 'entrada', iniMes, hoje);
-    var banSai = somarListaPeriodo(db.caixaBanco, 'saida', iniMes, hoje);
-    var pend = (db.pendentes || []).filter(function (p) {
-        return typeof pendenteContaNoTotal === 'function' ? pendenteContaNoTotal(p) : (p && p.status !== 'pago');
-    }).reduce(function (s, p) { return s + (Number(p.valor) || 0); }, 0);
-    var salBal = balEnt - balSai;
-    var salBan = banEnt - banSai;
+    var totRel = (typeof totaisCaixaUnico === 'function')
+        ? totaisCaixaUnico(db, { modo: 'periodo', inicio: iniMes, fim: hoje, incluirAbertura: true })
+        : { balcao: { saldo: 0 }, banco: { saldo: 0 }, saldo: 0 };
+    var pend = (typeof totalContasReceber === 'function') ? totalContasReceber(db).total : 0;
+    var salBal = totRel.balcao.saldo;
+    var salBan = totRel.banco.saldo;
     document.getElementById('relCxBalcao').textContent = moeda(salBal);
     document.getElementById('relCxBanco').textContent = moeda(salBan);
     document.getElementById('relCxPend').textContent = moeda(pend);
@@ -3868,8 +3887,15 @@ function fecharCaixaDoDia(opcoes) {
     var bal = painel.balcao;
     var ban = painel.banco;
     var cfg = painel.cfg;
-    var corte = String(cfg.zeradoEm || cfg.fechadoEm || '');
+    var corte = String(cfg.cortePainelEm || cfg.zeradoEm || cfg.fechadoEm || '');
     var iniOf = /^\d{4}-\d{2}-\d{2}$/.test(corte.slice(0, 10)) ? corte.slice(0, 10) : (hoje.slice(0, 7) + '-01');
+    if (typeof validarFechamentoPeriodo === 'function') {
+        var valDia = validarFechamentoPeriodo(db, iniOf, hoje, 'ambas');
+        if (!valDia.ok) {
+            toast(valDia.aviso);
+            return valDia.existente || false;
+        }
+    }
     var of = totaisOficinaPainel(db);
     var snap = snapshotDiscricaoFechamento(db, iniOf, hoje, corte);
     var totalOficina = snap.totalOficina != null ? snap.totalOficina : ((Number(of.pecas) || 0) + (Number(of.mao) || 0));
@@ -3926,9 +3952,30 @@ function fecharCaixaDoDia(opcoes) {
         cardsZerados: opZ,
         criadoEm: new Date().toISOString()
     };
+    if (typeof montarRegistroFechamento === 'function') {
+        var corteDia = montarRegistroFechamento(db, iniOf, hoje, { id: rec.id, criadoEm: rec.criadoEm, porPeriodo: false });
+        rec.idsIncluidos = corteDia.idsIncluidos;
+        rec.snapshotLancamentos = corteDia.snapshotLancamentos;
+        rec.sequenciaCorte = corteDia.sequenciaCorte;
+        rec.entradas = corteDia.entradas;
+        rec.saidas = corteDia.saidas;
+        rec.saldo = corteDia.saldo;
+        rec.entradasBalcao = corteDia.entradasBalcao;
+        rec.saidasBalcao = corteDia.saidasBalcao;
+        rec.saldoBalcao = corteDia.saldoBalcao;
+        rec.entradasBanco = corteDia.entradasBanco;
+        rec.saidasBanco = corteDia.saidasBanco;
+        rec.saldoBanco = corteDia.saldoBanco;
+        rec.inicial = corteDia.inicial;
+        rec.inicialBalcao = corteDia.inicialBalcao;
+        rec.inicialBanco = corteDia.inicialBanco;
+        rec.conta = 'ambas';
+    }
     db.fechamentosCaixa.push(rec);
     db.caixa.push(montarLancamentoFechamentoCaixa(rec));
     db.caixaConfig = aplicarZerarPaineisCaixa(db, opZ);
+    db.caixaConfig.cortePainelIds = rec.idsIncluidos || db.caixaConfig.cortePainelIds;
+    db.caixaConfig.cortePainelEm = rec.sequenciaCorte || rec.criadoEm;
     db.caixaConfig.atualizadoEm = rec.criadoEm;
     salvarMain(db);
     if (typeof agendarSyncAutomatico === 'function') agendarSyncAutomatico('salvar');
@@ -3946,6 +3993,9 @@ function somarListaAte(lista, tipo, fim) {
 }
 
 function totaisCaixaPeriodo(db, ini, fim) {
+    if (typeof totaisCaixaUnico === 'function') {
+        return totaisCaixaUnico(db, { modo: 'periodo', inicio: ini, fim: fim, incluirAbertura: true });
+    }
     var bal = {
         inicial: 0,
         entradas: somarListaPeriodo(db.caixa, 'entrada', ini, fim),
@@ -3967,15 +4017,12 @@ function aplicarZerarPaineisAte(db, fim, opcoes) {
     if (!fim || fim >= hoje) return aplicarZerarPaineisCaixa(db, opcoes);
     var op = normalizarOpcoesZerar(opcoes);
     var cfg = getCaixaConfig(db);
-    if (op.entradas) {
-        cfg.inicialBalcao = 0;
-        cfg.inicialBanco = 0;
-        cfg.basePainelEntradas = somarListaAte(db.caixa, 'entrada', fim);
-        cfg.basePainelEntradasBanco = somarListaAte(db.caixaBanco, 'entrada', fim);
-    }
-    if (op.saidas) {
-        cfg.basePainelSaidas = somarListaAte(db.caixa, 'saida', fim);
-        cfg.basePainelSaidasBanco = somarListaAte(db.caixaBanco, 'saida', fim);
+    if (op.entradas || op.saidas) {
+        var corteAte = (typeof coletarLancamentosPeriodo === 'function')
+            ? coletarLancamentosPeriodo(db, '', fim)
+            : { ids: [] };
+        cfg.cortePainelIds = corteAte.ids || [];
+        cfg.cortePainelEm = fim + 'T23:59:59.999';
     }
     aplicarZerarCardsExtras(db, cfg, op, fim);
     var ym = hoje.slice(0, 7);
@@ -4009,6 +4056,13 @@ function fecharCaixaPeriodo(ini, fim, zerar) {
         try { sincronizarOficinaNoCaixaEmpresa(); } catch (eSyncP) { /* ok */ }
     }
     var db = carregarMain();
+    if (typeof validarFechamentoPeriodo === 'function') {
+        var valPer = validarFechamentoPeriodo(db, ini, fim, 'ambas');
+        if (!valPer.ok) {
+            toast(valPer.aviso);
+            return valPer.codigo === 'duplicado' ? valPer.existente : false;
+        }
+    }
     var tot = totaisCaixaPeriodo(db, ini, fim);
     var bal = tot.balcao;
     var ban = tot.banco;
@@ -4062,12 +4116,34 @@ function fecharCaixaPeriodo(ini, fim, zerar) {
         cardsZerados: zerar ? opZ : null,
         criadoEm: agora
     };
+    if (typeof montarRegistroFechamento === 'function') {
+        var cortePer = montarRegistroFechamento(db, ini, fim, { id: rec.id, criadoEm: agora, porPeriodo: true });
+        rec.idsIncluidos = cortePer.idsIncluidos;
+        rec.snapshotLancamentos = cortePer.snapshotLancamentos;
+        rec.sequenciaCorte = cortePer.sequenciaCorte;
+        rec.entradas = cortePer.entradas;
+        rec.saidas = cortePer.saidas;
+        rec.saldo = cortePer.saldo;
+        rec.entradasBalcao = cortePer.entradasBalcao;
+        rec.saidasBalcao = cortePer.saidasBalcao;
+        rec.saldoBalcao = cortePer.saldoBalcao;
+        rec.entradasBanco = cortePer.entradasBanco;
+        rec.saidasBanco = cortePer.saidasBanco;
+        rec.saldoBanco = cortePer.saldoBanco;
+        rec.inicial = cortePer.inicial;
+        rec.inicialBalcao = cortePer.inicialBalcao;
+        rec.inicialBanco = cortePer.inicialBanco;
+        rec.conta = 'ambas';
+    }
     db.fechamentosCaixa.push(rec);
     db.caixa.push(montarLancamentoFechamentoCaixa(rec));
     if (zerar) {
         db.caixaConfig = aplicarZerarPaineisAte(db, fim, opZ);
         db.caixaConfig.atualizadoEm = agora;
     }
+    if (!db.caixaConfig) db.caixaConfig = getCaixaConfig(db);
+    db.caixaConfig.cortePainelIds = rec.idsIncluidos || db.caixaConfig.cortePainelIds;
+    db.caixaConfig.cortePainelEm = rec.sequenciaCorte || agora;
     salvarMain(db);
     if (typeof agendarSyncAutomatico === 'function') agendarSyncAutomatico('salvar');
     toast('Fechamento de ' + fmtData(ini) + ' a ' + fmtData(fim) + ' gravado' + (zerar ? '. Zerados: ' + textoCardsZerados(opZ) + '.' : '.'));

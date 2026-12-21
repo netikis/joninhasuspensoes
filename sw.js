@@ -14,6 +14,7 @@ var ASSETS = [
   './js/nuvem.js',
   './js/caixa-sync.js',
   './js/caixa-estorno.js',
+  './js/caixa-totais.js',
   './js/caixa.js',
   './js/comissoes.js',
   './js/app.js',
