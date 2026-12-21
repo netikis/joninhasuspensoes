@@ -901,6 +901,7 @@ function parseMoeda(str) {
 }
 
 function hojeISO() {
+    if (typeof dataLocalSaoPaulo === 'function') return dataLocalSaoPaulo(new Date());
     var d = new Date();
     var m = String(d.getMonth() + 1).padStart(2, '0');
     var day = String(d.getDate()).padStart(2, '0');
@@ -909,7 +910,9 @@ function hojeISO() {
 
 function fmtData(iso) {
     if (!iso) return '—';
-    var p = String(iso).slice(0, 10).split('-');
+    var d = String(iso);
+    if (typeof dataLocalSaoPaulo === 'function') d = dataLocalSaoPaulo(iso) || d;
+    var p = d.slice(0, 10).split('-');
     if (p.length !== 3) return iso;
     return p[2] + '/' + p[1] + '/' + p[0];
 }
@@ -1930,8 +1933,9 @@ function htmlNotaDatasOs(a, dataMostrada) {
 /** Texto "pago em dd/mm/aaaa" de um lançamento do caixa quando difere da data do lançamento. */
 function textoPagoEmLanc(l) {
     if (!l) return '';
-    var dPag = dataISODia(l.pagoEm);
-    if (!dPag || dPag === dataISODia(l.criadoEm)) return '';
+    var dPag = dataISODia(l.pagoEm) || ((typeof competenciaLancamento === 'function') ? competenciaLancamento(l) : '');
+    var dLanc = (typeof competenciaLancamento === 'function') ? competenciaLancamento(l) : dataISODia(l.criadoEm);
+    if (!dPag || dPag === dLanc) return '';
     return 'pago em ' + fmtData(dPag);
 }
 window.textoPagoEmLanc = textoPagoEmLanc;
@@ -2338,7 +2342,7 @@ function montarLinhasRelatorioServicos(tipo) {
             }
             if (x.garantia) tipoLinha = 'OS · GARANTIA';
             linhas.push({
-                data: x.criadoEm,
+                data: (typeof competenciaLancamento === 'function') ? competenciaLancamento(x) : (x.competencia || x.criadoEm),
                 pagoInfo: textoPagoEmLanc(x),
                 tipo: tipoLinha,
                 cliente: cliente,
@@ -4906,7 +4910,7 @@ function fecharModalReceberOs() {
     if (m) m.classList.remove('aberto');
 }
 
-/** Lançamentos da OS (balcão, banco e pendentes, oficial e interno) passam para a data da saída. */
+/** Editar a saída da OS não move competência das parciais já recebidas. */
 function moverLancamentosOsParaData(atId, ymdSaida, ymdPagNovo) {
     var dSaida = dataISODia(ymdSaida);
     if (!atId || !dSaida) return 0;
@@ -4917,13 +4921,11 @@ function moverLancamentosOsParaData(atId, ymdSaida, ymdPagNovo) {
         ['caixa', 'caixaBanco'].forEach(function (k) {
             (dbx[k] || []).forEach(function (l) {
                 if (!l || l.tipo !== 'entrada' || String(l.atendimentoId || '') !== String(atId)) return;
-                if (!l.pagoEm) l.pagoEm = dataISODia(l.criadoEm) || dSaida;
-                if (ymdPagNovo) l.pagoEm = ymdPagNovo;
-                l.criadoEm = isoComDataLocal(dSaida);
-                if (l.osResumo) l.osResumo.saida = dSaida;
-                l.atualizadoEm = agora;
-                mudou = true;
-                n += 1;
+                if (l.osResumo && l.osResumo.saida !== dSaida) {
+                    l.osResumo.saida = dSaida;
+                    l.atualizadoEm = agora;
+                    mudou = true;
+                }
             });
         });
         if (comPendentes) {
@@ -4937,9 +4939,15 @@ function moverLancamentosOsParaData(atId, ymdSaida, ymdPagNovo) {
         return mudou;
     }
     var main = carregarMain();
-    if (ajustar(main, true)) salvarMain(main);
+    if (ajustar(main, true)) {
+        salvarMain(main);
+        n += 1;
+    }
     var int = carregarInternoRaw();
-    if (ajustar(int, true)) salvarInternoRaw(int);
+    if (ajustar(int, true)) {
+        salvarInternoRaw(int);
+        n += 1;
+    }
     if (n && typeof agendarSyncAutomatico === 'function') agendarSyncAutomatico('salvar');
     return n;
 }
@@ -4998,23 +5006,92 @@ function salvarDatasOs() {
         return;
     }
     var a = info.a;
+    var pagAntes = dataISODia(a.recebidoEm);
     var pagIso = isoComDataLocal(dPag);
     a.recebidoEm = pagIso;
     a.saida = dSai;
-    a.recebimentos = (a.recebimentos || []).map(function (r) {
-        return Object.assign({}, r, { em: pagIso });
-    });
     a.atualizadoEm = new Date().toISOString();
     var ix = (info.db.atendimentos || []).findIndex(function (x) { return x && String(x.id) === String(a.id); });
     if (ix >= 0) info.db.atendimentos[ix] = a;
     if (info.viaMain) salvarMain(info.db);
     else salvar(info.db);
-    moverLancamentosOsParaData(a.id, dSai, dPag);
+    moverLancamentosOsParaData(a.id, dSai, null);
+    if (dPag && dPag !== pagAntes && typeof editarDataPagamentoLancamento === 'function') {
+        var lancsOs = [];
+        function coletarLancOs(dbx) {
+            ['caixa', 'caixaBanco'].forEach(function (k) {
+                (dbx[k] || []).forEach(function (l) {
+                    if (!l || l.tipo !== 'entrada' || String(l.atendimentoId || '') !== String(a.id)) return;
+                    if (typeof lancamentoAtivoNoCaixa === 'function' && !lancamentoAtivoNoCaixa(l)) return;
+                    lancsOs.push(l);
+                });
+            });
+        }
+        coletarLancOs(typeof carregarMain === 'function' ? carregarMain() : {});
+        if (typeof carregarInternoRaw === 'function') coletarLancOs(carregarInternoRaw());
+        if (lancsOs.length === 1) editarDataPagamentoLancamento(lancsOs[0].id, dPag);
+    }
     if (typeof agendarSyncAutomatico === 'function') agendarSyncAutomatico('salvar');
     fecharModalDatasOs();
     atualizarTelasAposCaixaOs();
     toast('Datas atualizadas: pago em ' + fmtData(dPag) + ' · saída ' + fmtData(dSai) + '.');
 }
+
+function editarDataPagamentoLancamento(lancId, novaData) {
+    var ymd = dataISODia(novaData) || ((typeof dataLocalSaoPaulo === 'function') ? dataLocalSaoPaulo(novaData) : '');
+    if (!lancId || !ymd) return { ok: false, erro: 'Informe o lançamento e a data.' };
+    var packs = [];
+    if (typeof carregarMain === 'function' && typeof salvarMain === 'function') {
+        packs.push({ db: carregarMain(), save: salvarMain });
+    }
+    if (typeof carregarInternoRaw === 'function' && typeof salvarInternoRaw === 'function') {
+        packs.push({ db: carregarInternoRaw(), save: salvarInternoRaw });
+    }
+    var lanc = null;
+    var packHit = null;
+    packs.forEach(function (p) {
+        if (lanc || typeof alterarCompetenciaLancamento !== 'function') return;
+        var r = alterarCompetenciaLancamento(p.db, lancId, ymd);
+        if (r && r.ok) {
+            lanc = r.lancamento;
+            packHit = p;
+        }
+    });
+    if (!lanc) return { ok: false, erro: 'Lançamento não encontrado.' };
+    var recId = lanc.recebimentoId;
+    var atId = lanc.atendimentoId;
+    var vdId = lanc.vendaId || lanc.orcamentoId;
+    var emIso = (typeof isoComDataLocal === 'function') ? isoComDataLocal(ymd) : (ymd + 'T12:00:00.000');
+    packs.forEach(function (p) {
+        var mudou = p === packHit;
+        if (atId && recId) {
+            (p.db.atendimentos || []).forEach(function (doc) {
+                if (!doc || String(doc.id) !== String(atId)) return;
+                (doc.recebimentos || []).forEach(function (r) {
+                    if (r && String(r.id) === String(recId)) {
+                        r.em = emIso;
+                        mudou = true;
+                    }
+                });
+            });
+        }
+        if (vdId && recId) {
+            (p.db.orcamentos || []).forEach(function (doc) {
+                if (!doc || String(doc.id) !== String(vdId)) return;
+                (doc.recebimentos || []).forEach(function (r) {
+                    if (r && String(r.id) === String(recId)) {
+                        r.em = emIso;
+                        mudou = true;
+                    }
+                });
+            });
+        }
+        if (mudou) p.save(p.db);
+    });
+    if (typeof agendarSyncAutomatico === 'function') agendarSyncAutomatico('salvar');
+    return { ok: true, lancamento: lanc };
+}
+window.editarDataPagamentoLancamento = editarDataPagamentoLancamento;
 window.abrirModalDatasOs = abrirModalDatasOs;
 
 var osSemValorIdAtual = null;
@@ -5106,7 +5183,9 @@ function lancarOsSemValor(tipo) {
                 saida: dSai
             },
             pagoEm: dSai,
-            criadoEm: iso
+            data: dSai,
+            competencia: dSai,
+            criadoEm: new Date().toISOString()
         });
     }
     salvar(dbCx);
@@ -5389,9 +5468,10 @@ function confirmarRecebimentoOs() {
                 saida: dataSaida
             },
             pagoEm: dataPag,
-            data: dataSaida,
-            competenciaMesAnterior: mesAnt || dataSaida.slice(0, 7) < hojeISO().slice(0, 7),
-            criadoEm: isoComDataLocal(dataSaida)
+            data: dataPag,
+            competencia: dataPag,
+            competenciaMesAnterior: mesAnt || dataPag.slice(0, 7) < hojeISO().slice(0, 7),
+            criadoEm: agoraIso
         };
         if (formaPagamentoEhDigital(r.forma)) {
             if (!dbCx.caixaBanco) dbCx.caixaBanco = [];
@@ -9107,7 +9187,7 @@ function mapaDatasPagamentoCaixa(db) {
         (lista || []).forEach(function (l) {
             if (!l || l.tipo !== 'entrada') return;
             if (typeof lancamentoAtivoNoCaixa === 'function' && !lancamentoAtivoNoCaixa(l)) return;
-            var d = String(l.criadoEm || '').slice(0, 10);
+            var d = (typeof competenciaLancamento === 'function') ? competenciaLancamento(l) : String(l.competencia || l.criadoEm || '').slice(0, 10);
             if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) return;
             if (l.atendimentoId) {
                 var ka = String(l.atendimentoId);
@@ -9350,7 +9430,7 @@ function calcularRelatorioOficina(periodo) {
         (lista || []).forEach(function (l) {
             if (!l || l.tipo !== 'saida') return;
             if (typeof lancamentoAtivoNoCaixa === 'function' && !lancamentoAtivoNoCaixa(l)) return;
-            var d = String(l.criadoEm || '').slice(0, 10);
+            var d = (typeof competenciaLancamento === 'function') ? competenciaLancamento(l) : String(l.competencia || l.criadoEm || '').slice(0, 10);
             if (!d || d < periodo.inicio || d > periodo.fim) return;
             despesas += Number(l.valor) || 0;
         });
@@ -9449,7 +9529,8 @@ function montarLancEntradaVendaOficina(o, split) {
             numero: numero,
             total: Number(o.valor) || valor
         },
-        criadoEm: typeof isoComDataLocal === 'function' ? isoComDataLocal(dataRef) : dataRef
+        competencia: (typeof dataLocalSaoPaulo === 'function' ? dataLocalSaoPaulo(dataRef) : String(dataRef || '').slice(0, 10)),
+        criadoEm: new Date().toISOString()
     };
 }
 
@@ -9502,7 +9583,10 @@ function sincronizarOficinaNoCaixaEmpresa() {
                     mao: Number(a.maoObra) || t.mao
                 },
                 pagoEm: dataISODia(a.recebidoEm) || dataISODia(item.em) || '',
-                criadoEm: dataRef
+                competencia: (typeof dataLocalSaoPaulo === 'function'
+                    ? (dataLocalSaoPaulo(item.em) || dataLocalSaoPaulo(a.recebidoEm) || dataISODia(a.saida) || dataLocalSaoPaulo(dataRef))
+                    : (dataISODia(item.em) || dataISODia(a.recebidoEm) || dataISODia(a.saida) || '')),
+                criadoEm: new Date().toISOString()
             };
             if (item.conta === 'banco') db.caixaBanco.push(lanc);
             else db.caixa.push(lanc);
@@ -9540,7 +9624,7 @@ function totaisOficinaNoCaixaHoje(db, hoje) {
             if (!l || l.tipo !== 'entrada') return;
             if (typeof lancamentoAtivoNoCaixa === 'function' && !lancamentoAtivoNoCaixa(l)) return;
             if (!l.atendimentoId && !l.origemOficina && !l.vendaId && !l.origemVenda) return;
-            var d = String(l.criadoEm || '').slice(0, 10);
+            var d = (typeof competenciaLancamento === 'function') ? competenciaLancamento(l) : String(l.competencia || l.criadoEm || '').slice(0, 10);
             if (d !== hoje) return;
             total += Number(l.valor) || 0;
         });

@@ -6,8 +6,70 @@ function cxTotDataISO(v) {
     return /^\d{4}-\d{2}-\d{2}$/.test(d) ? d : '';
 }
 
+function dataLocalSaoPaulo(valor) {
+    if (valor == null || valor === '') return '';
+    if (valor instanceof Date) {
+        if (isNaN(valor.getTime())) return '';
+        return formatarDataSaoPaulo(valor);
+    }
+    var s = String(valor).trim();
+    if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
+    var d = new Date(s);
+    if (!isNaN(d.getTime()) && (/[zZ]|[+-]\d{2}:?\d{2}$/.test(s) || s.indexOf('T') >= 0)) {
+        return formatarDataSaoPaulo(d);
+    }
+    return cxTotDataISO(s);
+}
+
+function formatarDataSaoPaulo(d) {
+    try {
+        return new Intl.DateTimeFormat('en-CA', {
+            timeZone: 'America/Sao_Paulo',
+            year: 'numeric',
+            month: '2-digit',
+            day: '2-digit'
+        }).format(d);
+    } catch (e) {
+        var local = new Date(d.getTime() - 3 * 60 * 60 * 1000);
+        return local.toISOString().slice(0, 10);
+    }
+}
+
+function competenciaLancamento(x) {
+    if (!x) return '';
+    if (cxTotDataISO(x.competencia)) return cxTotDataISO(x.competencia);
+    var melhor = x.data || x.pagoEm || x.criadoEm || '';
+    return dataLocalSaoPaulo(melhor);
+}
+
+function gravarCompetenciaLancamento(lanc, competenciaOpcional) {
+    if (!lanc) return lanc;
+    if (!lanc.criadoEm) lanc.criadoEm = new Date().toISOString();
+    var comp = cxTotDataISO(competenciaOpcional) || competenciaLancamento(lanc) || dataLocalSaoPaulo(lanc.criadoEm);
+    if (comp) lanc.competencia = comp;
+    return lanc;
+}
+
+function alterarCompetenciaLancamento(db, lancId, novaData) {
+    var ymd = cxTotDataISO(novaData) || dataLocalSaoPaulo(novaData);
+    if (!db || !lancId || !ymd) return { ok: false, erro: 'Informe o lançamento e a data.' };
+    var listas = [db.caixa || [], db.caixaBanco || []];
+    for (var i = 0; i < listas.length; i++) {
+        for (var j = 0; j < listas[i].length; j++) {
+            var l = listas[i][j];
+            if (!l || String(l.id) !== String(lancId)) continue;
+            l.competencia = ymd;
+            l.pagoEm = ymd;
+            l.data = ymd;
+            l.atualizadoEm = new Date().toISOString();
+            return { ok: true, lancamento: l };
+        }
+    }
+    return { ok: false, erro: 'Lançamento não encontrado.' };
+}
+
 function cxTotDataLanc(x) {
-    return cxTotDataISO(x && (x.data || x.criadoEm || x.pagoEm));
+    return competenciaLancamento(x);
 }
 
 function cxTotAtivo(x) {
@@ -429,6 +491,10 @@ if (typeof module !== 'undefined' && module.exports) {
         montarRegistroFechamento: montarRegistroFechamento,
         coletarLancamentosPeriodo: coletarLancamentosPeriodo,
         ajustesDeFechamentos: ajustesDeFechamentos,
-        saldoAbertoDocumentoCaixa: saldoAbertoDocumentoCaixa
+        saldoAbertoDocumentoCaixa: saldoAbertoDocumentoCaixa,
+        dataLocalSaoPaulo: dataLocalSaoPaulo,
+        competenciaLancamento: competenciaLancamento,
+        gravarCompetenciaLancamento: gravarCompetenciaLancamento,
+        alterarCompetenciaLancamento: alterarCompetenciaLancamento
     };
 }

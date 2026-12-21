@@ -1540,9 +1540,7 @@ async function salvarAtendimentoAtual() {
         var saidaAntes = existente ? dataISODia(existente.saida) : '';
         var saidaNova = dataISODia(payload.saida);
         if (id && saidaNova && saidaNova !== saidaAntes && typeof moverLancamentosOsParaData === 'function') {
-            if (moverLancamentosOsParaData(payload.id, saidaNova, null) > 0) {
-                toast('Lançamentos desta OS no caixa passaram para a saída ' + fmtData(saidaNova) + '.');
-            }
+            moverLancamentosOsParaData(payload.id, saidaNova, null);
         }
 
         toast(

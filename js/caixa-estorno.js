@@ -154,6 +154,7 @@ function marcarLancamentoEstornado(estado, lanc, meta) {
         descricao: 'Estorno de ' + (lanc.descricao || lanc.id),
         motivo: meta.motivo,
         quem: meta.quem,
+        competencia: (typeof competenciaLancamento === 'function' ? competenciaLancamento(lanc) : '') || String(meta.quando || '').slice(0, 10),
         criadoEm: meta.quando
     };
     if (lanc.conta === 'banco' || (estado.caixaBanco || []).indexOf(lanc) >= 0) {

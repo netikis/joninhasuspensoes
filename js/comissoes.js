@@ -629,7 +629,8 @@ document.getElementById('formPagFuncionario').addEventListener('submit', functio
             conta: ehDinheiro ? 'balcao' : 'banco',
             funcionarioId: func.id,
             pagamentoFuncionarioId: pagId,
-            criadoEm: new Date(data + 'T12:00:00').toISOString()
+            competencia: String(data || '').slice(0, 10),
+            criadoEm: new Date().toISOString()
         };
         if (ehDinheiro) db.caixa.push(lanc);
         else db.caixaBanco.push(lanc);
