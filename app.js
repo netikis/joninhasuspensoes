@@ -918,10 +918,16 @@ function atualizarKPIs(db) {
     document.getElementById('kpiAtend').textContent = db.atendimentos.length;
     document.getElementById('kpiProd').textContent = db.produtos.length;
     var cfg = db.caixaConfig || { inicialBalcao: 0, inicialBanco: 0 };
-    var entradas = (db.caixa || []).filter(function (x) { return x.tipo === 'entrada'; })
-        .reduce(function (s, x) { return s + (Number(x.valor) || 0); }, 0);
-    var entBanco = (db.caixaBanco || []).filter(function (x) { return x.tipo === 'entrada'; })
-        .reduce(function (s, x) { return s + (Number(x.valor) || 0); }, 0);
+    var entradas = (db.caixa || []).filter(function (x) {
+        if (!x || x.tipo !== 'entrada') return false;
+        if (typeof lancamentoAtivoNoCaixa === 'function' && !lancamentoAtivoNoCaixa(x)) return false;
+        return true;
+    }).reduce(function (s, x) { return s + (Number(x.valor) || 0); }, 0);
+    var entBanco = (db.caixaBanco || []).filter(function (x) {
+        if (!x || x.tipo !== 'entrada') return false;
+        if (typeof lancamentoAtivoNoCaixa === 'function' && !lancamentoAtivoNoCaixa(x)) return false;
+        return true;
+    }).reduce(function (s, x) { return s + (Number(x.valor) || 0); }, 0);
     document.getElementById('kpiCaixa').textContent = moeda((Number(cfg.inicialBalcao) || 0) + entradas + (Number(cfg.inicialBanco) || 0) + entBanco);
 }
 
@@ -4122,6 +4128,7 @@ function mapaDatasPagamentoCaixa(db) {
     function sweep(lista) {
         (lista || []).forEach(function (l) {
             if (!l || l.tipo !== 'entrada') return;
+            if (typeof lancamentoAtivoNoCaixa === 'function' && !lancamentoAtivoNoCaixa(l)) return;
             var d = String(l.criadoEm || '').slice(0, 10);
             if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) return;
             if (l.atendimentoId) {
@@ -4288,7 +4295,8 @@ function calcularRelatorioOficina(periodo) {
 
     function somaSaidas(lista) {
         (lista || []).forEach(function (l) {
-            if (l.tipo !== 'saida') return;
+            if (!l || l.tipo !== 'saida') return;
+            if (typeof lancamentoAtivoNoCaixa === 'function' && !lancamentoAtivoNoCaixa(l)) return;
             var d = String(l.criadoEm || '').slice(0, 10);
             if (!d || d < periodo.inicio || d > periodo.fim) return;
             despesas += Number(l.valor) || 0;
@@ -4388,7 +4396,8 @@ function totaisOficinaNoCaixaHoje(db, hoje) {
     var total = 0;
     function somar(lista) {
         (lista || []).forEach(function (l) {
-            if (l.tipo !== 'entrada') return;
+            if (!l || l.tipo !== 'entrada') return;
+            if (typeof lancamentoAtivoNoCaixa === 'function' && !lancamentoAtivoNoCaixa(l)) return;
             if (!l.atendimentoId && !l.origemOficina) return;
             var d = String(l.criadoEm || '').slice(0, 10);
             if (d !== hoje) return;

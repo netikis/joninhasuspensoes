@@ -321,14 +321,16 @@ function ganhoCustoAcumulado(fim) {
 }
 
 function totalPendentesAbertos(db) {
-    return (db.pendentes || []).filter(function (p) { return p && p.status !== 'pago'; })
-        .reduce(function (s, p) { return s + (Number(p.valor) || 0); }, 0);
+    return (db.pendentes || []).filter(function (p) {
+        return typeof pendenteContaNoTotal === 'function' ? pendenteContaNoTotal(p) : (p && p.status !== 'pago');
+    }).reduce(function (s, p) { return s + (Number(p.valor) || 0); }, 0);
 }
 
 function pendentesAbertosAte(db, fim) {
     var mapa = {};
     (db.pendentes || []).forEach(function (p) {
-        if (!p || !p.id || p.status === 'pago') return;
+        if (!p || !p.id) return;
+        if (typeof pendenteContaNoTotal === 'function' ? !pendenteContaNoTotal(p) : p.status === 'pago') return;
         if (fim && String(p.criadoEm || '').slice(0, 10) > fim) return;
         mapa[p.id] = true;
     });
@@ -435,6 +437,7 @@ function snapshotDiscricaoFechamento(db, ini, fim, corteIso) {
     function walk(lista, canal) {
         (lista || []).forEach(function (x) {
             if (!x || lancamentoEhFechamento(x) || x.tipo !== 'entrada') return;
+            if (typeof lancamentoAtivoNoCaixa === 'function' && !lancamentoAtivoNoCaixa(x)) return;
             if (corte && String(x.criadoEm || '') < corte) return;
             var item = {
                 data: String(x.criadoEm || '').slice(0, 10),
@@ -1997,7 +2000,7 @@ function renderPendentes() {
     var lista = (typeof aplicarExcluidosNaLista === 'function'
         ? aplicarExcluidosNaLista(db.pendentes || [], exPd)
         : (db.pendentes || [])).filter(function (p) {
-        if (!p || p.status === 'pago') return false;
+        if (typeof pendenteContaNoTotal === 'function' ? !pendenteContaNoTotal(p) : (!p || p.status === 'pago')) return false;
         if (p.atendimentoId && exPd['os:' + String(p.atendimentoId)]) return false;
         if (p.vendaId && exPd['vd:' + String(p.vendaId)]) return false;
         return true;
@@ -2448,6 +2451,7 @@ function coletarItensRelatorioMensal(db, filtro, mesAno) {
 
     function pushLanc(x, canal) {
         if (!x) return;
+        if (typeof lancamentoAtivoNoCaixa === 'function' && !lancamentoAtivoNoCaixa(x)) return;
         if (x.tipo === 'fechamento' || x.origemFechamento) return;
         var ma = mesAnoDeIso(x.criadoEm);
         if (ma !== mesAno) return;
@@ -2473,7 +2477,7 @@ function coletarItensRelatorioMensal(db, filtro, mesAno) {
     (db.caixaBanco || []).forEach(function (x) { pushLanc(x, 'banco'); });
 
     (db.pendentes || []).forEach(function (p) {
-        if (!p || p.status === 'pago') return;
+        if (typeof pendenteContaNoTotal === 'function' ? !pendenteContaNoTotal(p) : (!p || p.status === 'pago')) return;
         var ref = dataServicoPendenteISO(p, db) || p.criadoEm || p.vencimento;
         var ma = mesAnoDeIso(ref);
         if (!ma && p.vencimento) {
@@ -2728,6 +2732,7 @@ function montarArvoreCaixaDados(db) {
 
     (db.caixa || []).forEach(function (x) {
         if (!x || x.tipo === 'fechamento' || x.origemFechamento) return;
+        if (typeof lancamentoAtivoNoCaixa === 'function' && !lancamentoAtivoNoCaixa(x)) return;
         addDoc(x.criadoEm, {
             data: fmtData(x.criadoEm),
             descricao: x.descricao || '—',
@@ -2738,6 +2743,8 @@ function montarArvoreCaixaDados(db) {
         });
     });
     (db.caixaBanco || []).forEach(function (x) {
+        if (!x) return;
+        if (typeof lancamentoAtivoNoCaixa === 'function' && !lancamentoAtivoNoCaixa(x)) return;
         addDoc(x.criadoEm, {
             data: fmtData(x.criadoEm),
             descricao: x.descricao || '—',
@@ -2748,7 +2755,7 @@ function montarArvoreCaixaDados(db) {
         });
     });
     (db.pendentes || []).forEach(function (p) {
-        if (!p || p.status === 'pago') return;
+        if (typeof pendenteContaNoTotal === 'function' ? !pendenteContaNoTotal(p) : (!p || p.status === 'pago')) return;
         var ref = dataServicoPendenteISO(p, db) || p.criadoEm || p.vencimento;
         addDoc(ref, {
             data: fmtData(ref),
@@ -3090,9 +3097,11 @@ function renderRelatorioDespesas() {
     var totMes = itensMes.reduce(function (s, x) { return s + (Number(x.valor) || 0); }, 0);
     var totGeral = 0;
     (db.caixa || []).forEach(function (x) {
+        if (typeof lancamentoAtivoNoCaixa === 'function' && !lancamentoAtivoNoCaixa(x)) return;
         if (x.tipo === 'saida') totGeral += Number(x.valor) || 0;
     });
     (db.caixaBanco || []).forEach(function (x) {
+        if (typeof lancamentoAtivoNoCaixa === 'function' && !lancamentoAtivoNoCaixa(x)) return;
         if (x.tipo === 'saida') totGeral += Number(x.valor) || 0;
     });
     var elM = document.getElementById('rdDespesasMes');
@@ -3249,6 +3258,7 @@ if (typeof window.listarDespesasInternasPorOs !== 'function') {
     window.listarDespesasInternasPorOs = function (atendimentoId) {
         var intDb = carregarInternoRaw();
         return (intDb.caixa || []).concat(intDb.caixaBanco || []).filter(function (x) {
+            if (typeof lancamentoAtivoNoCaixa === 'function' && !lancamentoAtivoNoCaixa(x)) return false;
             return x && x.tipo === 'saida' && atendimentoId && x.atendimentoId === atendimentoId;
         });
     };
@@ -3673,8 +3683,9 @@ function renderRelatorioCaixa() {
     var balSai = somarListaPeriodo(db.caixa, 'saida', iniMes, hoje);
     var banEnt = somarListaPeriodo(db.caixaBanco, 'entrada', iniMes, hoje);
     var banSai = somarListaPeriodo(db.caixaBanco, 'saida', iniMes, hoje);
-    var pend = (db.pendentes || []).filter(function (p) { return p && p.status !== 'pago'; })
-        .reduce(function (s, p) { return s + (Number(p.valor) || 0); }, 0);
+    var pend = (db.pendentes || []).filter(function (p) {
+        return typeof pendenteContaNoTotal === 'function' ? pendenteContaNoTotal(p) : (p && p.status !== 'pago');
+    }).reduce(function (s, p) { return s + (Number(p.valor) || 0); }, 0);
     var salBal = balEnt - balSai;
     var salBan = banEnt - banSai;
     document.getElementById('relCxBalcao').textContent = moeda(salBal);
@@ -3684,6 +3695,7 @@ function renderRelatorioCaixa() {
 
     var mapa = {};
     function acum(origem, item) {
+        if (typeof lancamentoAtivoNoCaixa === 'function' && !lancamentoAtivoNoCaixa(item)) return;
         var d = String(item.criadoEm || '').slice(0, 10);
         if (d < iniMes || d > hoje) return;
         var k = origem + '|' + (item.forma || '—') + '|' + (item.tipo || '—');

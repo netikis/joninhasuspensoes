@@ -183,7 +183,7 @@ function _coletarContasCliente(db, c) {
         });
     });
     (db.pendentes || []).forEach(function (p) {
-        if (p.status === 'pago') return;
+        if (!p || p.status === 'pago' || p.status === 'cancelado') return;
         if (p.vendaId && idsDoc[String(p.vendaId)]) return;
         if (p.atendimentoId && idsOs[String(p.atendimentoId)]) return;
         if (!_pertenceCliente(c, p)) return;

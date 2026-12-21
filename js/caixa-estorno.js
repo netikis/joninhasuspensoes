@@ -8,6 +8,25 @@ function lancamentoAtivoNoCaixa(x) {
     return true;
 }
 
+function pendenteContaNoTotal(p) {
+    if (!p) return false;
+    var st = String(p.status || '').toLowerCase();
+    return st !== 'pago' && st !== 'cancelado';
+}
+
+function totalEntradasAtivas(db) {
+    var total = 0;
+    function somar(lista) {
+        (lista || []).forEach(function (x) {
+            if (!lancamentoAtivoNoCaixa(x) || x.tipo !== 'entrada') return;
+            total += Number(x.valor) || 0;
+        });
+    }
+    somar(db && db.caixa);
+    somar(db && db.caixaBanco);
+    return +total.toFixed(2);
+}
+
 function documentoTemRecebimento(doc) {
     if (!doc) return false;
     var st = String(doc.statusPagamento || '').toUpperCase();
@@ -260,6 +279,8 @@ function alteracaoFinanceiraVenda(existente, novo) {
 if (typeof module !== 'undefined' && module.exports) {
     module.exports = {
         lancamentoAtivoNoCaixa: lancamentoAtivoNoCaixa,
+        pendenteContaNoTotal: pendenteContaNoTotal,
+        totalEntradasAtivas: totalEntradasAtivas,
         documentoTemRecebimento: documentoTemRecebimento,
         documentoCancelado: documentoCancelado,
         estornarUmLancamento: estornarUmLancamento,

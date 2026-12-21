@@ -1851,15 +1851,18 @@ function atualizarKPIs(db) {
     var somarMes = (typeof somarListaPeriodo === 'function')
         ? function (lista, tipo) { return somarListaPeriodo(lista, tipo, iniMesKpi, hojeKpi); }
         : function (lista, tipo) {
-            return (lista || []).filter(function (x) { return x && x.tipo === tipo; })
-                .reduce(function (s, x) { return s + (Number(x.valor) || 0); }, 0);
+            return (lista || []).filter(function (x) {
+                if (!x || x.tipo !== tipo) return false;
+                if (typeof lancamentoAtivoNoCaixa === 'function' && !lancamentoAtivoNoCaixa(x)) return false;
+                return true;
+            }).reduce(function (s, x) { return s + (Number(x.valor) || 0); }, 0);
         };
     var entradas = mesKpi ? mesKpi.entradas : (somarMes(db.caixa, 'entrada') + somarMes(db.caixaBanco, 'entrada'));
     var saidas = mesKpi ? mesKpi.saidas : (somarMes(db.caixa, 'saida') + somarMes(db.caixaBanco, 'saida'));
     var painelKpi = (typeof totaisPainelCaixa === 'function') ? totaisPainelCaixa(db) : null;
     var pendOcultas = (painelKpi && painelKpi.cfg && painelKpi.cfg.pendOcultasPainel) || {};
     var pendentes = (db.pendentes || []).filter(function (p) {
-        if (!p || p.status === 'pago' || pendOcultas[p.id]) return false;
+        if (!p || p.status === 'pago' || p.status === 'cancelado' || pendOcultas[p.id]) return false;
         if (p.atendimentoId) {
             var osK = (db.atendimentos || []).find(function (x) { return x && String(x.id) === String(p.atendimentoId); });
             if (osK && typeof saldoAbertoAtendimento === 'function' && !(saldoAbertoAtendimento(osK) > 0.009)) return false;
@@ -2332,6 +2335,7 @@ function montarLinhasRelatorioServicos(tipo) {
     function addLanc(lista, origem) {
         (lista || []).forEach(function (x) {
             if (!x || x.tipo === 'saida') return;
+            if (typeof lancamentoAtivoNoCaixa === 'function' && !lancamentoAtivoNoCaixa(x)) return;
             var os = x.osResumo || {};
             var atId = x.atendimentoId || '';
             var at = atId ? (db.atendimentos || []).find(function (y) { return y && String(y.id) === String(atId); }) : null;
@@ -5498,7 +5502,7 @@ function acharPendenteAlerta(item) {
     if (!item) return null;
     var db = (typeof carregarMain === 'function') ? carregarMain() : carregar();
     return (db.pendentes || []).find(function (p) {
-        if (!p || p.status === 'pago') return false;
+        if (!p || p.status === 'pago' || p.status === 'cancelado') return false;
         if (item.pendenteId && String(p.id) === String(item.pendenteId)) return true;
         if (item.osId && String(p.atendimentoId || '') === String(item.osId)) return true;
         if (item.vendaId && String(p.vendaId || '') === String(item.vendaId)) return true;
@@ -5613,7 +5617,7 @@ function renderAlertaVencidos30(db) {
         );
     });
     (db.pendentes || []).forEach(function (p) {
-        if (!p || p.status === 'pago') return;
+        if (!p || p.status === 'pago' || p.status === 'cancelado') return;
         var osIdPd = p.atendimentoId || '';
         var vdIdPd = p.vendaId || '';
         if (osIdPd) {
@@ -9120,6 +9124,7 @@ function mapaDatasPagamentoCaixa(db) {
     function sweep(lista) {
         (lista || []).forEach(function (l) {
             if (!l || l.tipo !== 'entrada') return;
+            if (typeof lancamentoAtivoNoCaixa === 'function' && !lancamentoAtivoNoCaixa(l)) return;
             var d = String(l.criadoEm || '').slice(0, 10);
             if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) return;
             if (l.atendimentoId) {
@@ -9361,7 +9366,8 @@ function calcularRelatorioOficina(periodo) {
 
     function somaSaidas(lista) {
         (lista || []).forEach(function (l) {
-            if (l.tipo !== 'saida') return;
+            if (!l || l.tipo !== 'saida') return;
+            if (typeof lancamentoAtivoNoCaixa === 'function' && !lancamentoAtivoNoCaixa(l)) return;
             var d = String(l.criadoEm || '').slice(0, 10);
             if (!d || d < periodo.inicio || d > periodo.fim) return;
             despesas += Number(l.valor) || 0;
@@ -9549,7 +9555,8 @@ function totaisOficinaNoCaixaHoje(db, hoje) {
     var total = 0;
     function somar(lista) {
         (lista || []).forEach(function (l) {
-            if (l.tipo !== 'entrada') return;
+            if (!l || l.tipo !== 'entrada') return;
+            if (typeof lancamentoAtivoNoCaixa === 'function' && !lancamentoAtivoNoCaixa(l)) return;
             if (!l.atendimentoId && !l.origemOficina && !l.vendaId && !l.origemVenda) return;
             var d = String(l.criadoEm || '').slice(0, 10);
             if (d !== hoje) return;
@@ -9568,7 +9575,7 @@ function resumoGeralPeriodoOficina(per, r) {
         return (typeof somarListaPeriodo === 'function') ? somarListaPeriodo(lista, tipo, ini, fim) : 0;
     };
     var pend = (db.pendentes || []).filter(function (p) {
-        if (!p || p.status === 'pago') return false;
+        if (!p || p.status === 'pago' || p.status === 'cancelado') return false;
         var d = String(p.criadoEm || p.data || '').slice(0, 10);
         return !/^\d{4}-\d{2}-\d{2}$/.test(d) || (d >= ini && d <= fim);
     });
