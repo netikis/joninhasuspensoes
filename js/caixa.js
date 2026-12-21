@@ -362,7 +362,8 @@ function aplicarZerarPaineisCaixa(db, opcoes) {
         var corte = (typeof coletarLancamentosPeriodo === 'function')
             ? coletarLancamentosPeriodo(db, '', '')
             : { ids: [] };
-        cfg.cortePainelIds = corte.ids || [];
+        if (typeof unirIdsCortePainel === 'function') unirIdsCortePainel(cfg, corte.ids || []);
+        else cfg.cortePainelIds = corte.ids || [];
         cfg.cortePainelEm = new Date().toISOString();
     }
     aplicarZerarCardsExtras(db, cfg, op, '');
@@ -3974,8 +3975,11 @@ function fecharCaixaDoDia(opcoes) {
     db.fechamentosCaixa.push(rec);
     db.caixa.push(montarLancamentoFechamentoCaixa(rec));
     db.caixaConfig = aplicarZerarPaineisCaixa(db, opZ);
-    db.caixaConfig.cortePainelIds = rec.idsIncluidos || db.caixaConfig.cortePainelIds;
-    db.caixaConfig.cortePainelEm = rec.sequenciaCorte || rec.criadoEm;
+    if (typeof aplicarCortePainelFechamento === 'function') aplicarCortePainelFechamento(db, rec);
+    else {
+        db.caixaConfig.cortePainelIds = rec.idsIncluidos || db.caixaConfig.cortePainelIds;
+        db.caixaConfig.cortePainelEm = rec.sequenciaCorte || rec.criadoEm;
+    }
     db.caixaConfig.atualizadoEm = rec.criadoEm;
     salvarMain(db);
     if (typeof agendarSyncAutomatico === 'function') agendarSyncAutomatico('salvar');
@@ -4021,8 +4025,11 @@ function aplicarZerarPaineisAte(db, fim, opcoes) {
         var corteAte = (typeof coletarLancamentosPeriodo === 'function')
             ? coletarLancamentosPeriodo(db, '', fim)
             : { ids: [] };
-        cfg.cortePainelIds = corteAte.ids || [];
-        cfg.cortePainelEm = fim + 'T23:59:59.999';
+        if (typeof unirIdsCortePainel === 'function') unirIdsCortePainel(cfg, corteAte.ids || []);
+        else cfg.cortePainelIds = corteAte.ids || [];
+        if (typeof fechamentoAlcancaPeriodoAberto !== 'function' || fechamentoAlcancaPeriodoAberto(db, fim)) {
+            cfg.cortePainelEm = fim + 'T23:59:59.999';
+        }
     }
     aplicarZerarCardsExtras(db, cfg, op, fim);
     var ym = hoje.slice(0, 7);
@@ -4142,8 +4149,11 @@ function fecharCaixaPeriodo(ini, fim, zerar) {
         db.caixaConfig.atualizadoEm = agora;
     }
     if (!db.caixaConfig) db.caixaConfig = getCaixaConfig(db);
-    db.caixaConfig.cortePainelIds = rec.idsIncluidos || db.caixaConfig.cortePainelIds;
-    db.caixaConfig.cortePainelEm = rec.sequenciaCorte || agora;
+    if (typeof aplicarCortePainelFechamento === 'function') aplicarCortePainelFechamento(db, rec);
+    else {
+        db.caixaConfig.cortePainelIds = rec.idsIncluidos || db.caixaConfig.cortePainelIds;
+        if (zerar) db.caixaConfig.cortePainelEm = rec.sequenciaCorte || agora;
+    }
     salvarMain(db);
     if (typeof agendarSyncAutomatico === 'function') agendarSyncAutomatico('salvar');
     toast('Fechamento de ' + fmtData(ini) + ' a ' + fmtData(fim) + ' gravado' + (zerar ? '. Zerados: ' + textoCardsZerados(opZ) + '.' : '.'));

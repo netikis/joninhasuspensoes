@@ -58,14 +58,54 @@ function idsIncluidosFechamentos(db) {
 
 function corteTemporalPainel(db) {
     var cfg = cxTotCfg(db);
-    var corte = String(cfg.cortePainelEm || cfg.fechadoEm || cfg.zeradoEm || '');
-    var ultimo = '';
-    (db && db.fechamentosCaixa || []).forEach(function (f) {
-        var t = String((f && (f.criadoEm || f.periodoAte)) || '');
-        if (t > ultimo) ultimo = t;
+    return String(cfg.cortePainelEm || cfg.fechadoEm || cfg.zeradoEm || '');
+}
+
+function unirIdsCortePainel(cfg, ids) {
+    var mapa = {};
+    (cfg.cortePainelIds || []).forEach(function (id) {
+        if (id) mapa[String(id)] = true;
     });
-    if (ultimo && ultimo > corte) corte = ultimo;
-    return corte;
+    (ids || []).forEach(function (id) {
+        if (id) mapa[String(id)] = true;
+    });
+    cfg.cortePainelIds = Object.keys(mapa);
+    return cfg.cortePainelIds;
+}
+
+function fechamentoAlcancaPeriodoAberto(db, fim) {
+    fim = cxTotDataISO(fim);
+    if (!fim) return false;
+    var idsFechados = idsIncluidosFechamentos(db);
+    var corte = corteTemporalPainel(db);
+    var listas = [((db && db.caixa) || []), ((db && db.caixaBanco) || [])];
+    for (var i = 0; i < listas.length; i++) {
+        for (var j = 0; j < listas[i].length; j++) {
+            var x = listas[i][j];
+            if (!x || cxTotFechamentoLanc(x) || !cxTotAtivo(x)) continue;
+            if (x.tipo !== 'entrada' && x.tipo !== 'saida') continue;
+            if (!lancamentoNoPeriodoAberto(db, x, idsFechados, corte)) continue;
+            var d = cxTotDataLanc(x);
+            if (d && d > fim) return false;
+        }
+    }
+    return true;
+}
+
+function aplicarCortePainelFechamento(db, rec) {
+    if (!db) return;
+    if (!db.caixaConfig) db.caixaConfig = {};
+    var cfg = db.caixaConfig;
+    unirIdsCortePainel(cfg, rec && rec.idsIncluidos);
+    var fim = rec && (rec.periodoAte || rec.data);
+    if (fechamentoAlcancaPeriodoAberto(db, fim)) {
+        var corte = String((rec && (rec.sequenciaCorte || rec.criadoEm)) || '');
+        if (corte && (!cfg.cortePainelEm || corte > cfg.cortePainelEm)) {
+            cfg.cortePainelEm = corte;
+            cfg.fechadoEm = corte;
+        }
+    }
+    cfg.atualizadoEm = (rec && rec.criadoEm) || cfg.atualizadoEm;
 }
 
 function lancamentoNoPeriodoAberto(db, x, idsFechados, corte) {
@@ -320,11 +360,7 @@ function registrarFechamentoCaixa(db, ini, fim, extra) {
     if (!db.fechamentosCaixa) db.fechamentosCaixa = [];
     var rec = montarRegistroFechamento(db, ini, fim, extra);
     db.fechamentosCaixa.push(rec);
-    if (!db.caixaConfig) db.caixaConfig = {};
-    db.caixaConfig.cortePainelIds = (rec.idsIncluidos || []).slice();
-    db.caixaConfig.cortePainelEm = rec.sequenciaCorte;
-    db.caixaConfig.fechadoEm = rec.sequenciaCorte;
-    db.caixaConfig.atualizadoEm = rec.criadoEm;
+    aplicarCortePainelFechamento(db, rec);
     return { ok: true, fechamento: rec };
 }
 
@@ -388,6 +424,8 @@ if (typeof module !== 'undefined' && module.exports) {
         totalContasReceber: totalContasReceber,
         validarFechamentoPeriodo: validarFechamentoPeriodo,
         registrarFechamentoCaixa: registrarFechamentoCaixa,
+        aplicarCortePainelFechamento: aplicarCortePainelFechamento,
+        fechamentoAlcancaPeriodoAberto: fechamentoAlcancaPeriodoAberto,
         montarRegistroFechamento: montarRegistroFechamento,
         coletarLancamentosPeriodo: coletarLancamentosPeriodo,
         ajustesDeFechamentos: ajustesDeFechamentos,

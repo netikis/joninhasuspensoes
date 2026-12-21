@@ -203,4 +203,50 @@ assert.strictEqual(contas.total, 105, 'd) contas a receber soma saldo da OS parc
 assert.strictEqual(contas.itens.filter(function (x) { return x.id === 'os-parcial'; }).length, 1, 'd) nao duplica pendente de OS parcial');
 assert.ok(!contas.itens.some(function (x) { return x.id === 'p-pago' || x.id === 'p-canc'; }), 'd) pago e cancelado ficam fora');
 
+var e = {
+    atendimentos: [],
+    orcamentos: [],
+    caixa: [
+        { id: 'jan-100', tipo: 'entrada', valor: 100, forma: 'Dinheiro', conta: 'balcao', criadoEm: '2026-01-10T10:00:00.000Z' },
+        { id: 'fev-50', tipo: 'entrada', valor: 50, forma: 'Dinheiro', conta: 'balcao', criadoEm: '2026-02-10T10:00:00.000Z' }
+    ],
+    caixaBanco: [],
+    pendentes: [],
+    fechamentosCaixa: [],
+    caixaConfig: { inicialBalcao: 0, inicialBanco: 0 }
+};
+var fechJan = tot.registrarFechamentoCaixa(e, '2026-01-01', '2026-01-31', { id: 'fech-jan', criadoEm: '2026-12-21T15:00:00.000Z' });
+assert.strictEqual(fechJan.ok, true, 'fechar janeiro');
+assert.strictEqual(e.fechamentosCaixa[0].sequenciaCorte, '2026-12-21T15:00:00.000Z', 'sequenciaCorte continua o instante da gravacao');
+assert.ok(!e.caixaConfig.cortePainelEm, 'fechamento de janeiro nao vira corte temporal do painel');
+var abertoJan = tot.totaisCaixaUnico(e, { modo: 'aberto', incluirAbertura: true });
+assert.strictEqual(abertoJan.entradas, 50, 'fechar janeiro sem zerar: painel aberto mostra R$ 50');
+assert.strictEqual(abertoJan.saldo, 50);
+var fechJan2 = tot.registrarFechamentoCaixa(e, '2026-01-01', '2026-01-31', { id: 'fech-jan-2', criadoEm: '2026-12-21T16:00:00.000Z' });
+assert.strictEqual(fechJan2.ok, false);
+assert.strictEqual(fechJan2.codigo, 'duplicado');
+assert.strictEqual(fechJan2.existente.id, 'fech-jan', 'fechar janeiro de novo devolve o existente');
+assert.strictEqual(e.fechamentosCaixa.length, 1, 'nao duplica o fechamento de janeiro');
+var fechSobre = tot.registrarFechamentoCaixa(e, '2026-01-15', '2026-02-15', { id: 'fech-sobre', criadoEm: '2026-12-21T17:00:00.000Z' });
+assert.strictEqual(fechSobre.ok, false);
+assert.strictEqual(fechSobre.codigo, 'sobreposto', 'periodo sobreposto continua bloqueado');
+assert.strictEqual(e.fechamentosCaixa.length, 1);
+assert.strictEqual(tot.totaisCaixaUnico(e, { modo: 'aberto', incluirAbertura: true }).entradas, 50);
+
+var f = {
+    atendimentos: [],
+    orcamentos: [],
+    caixa: [
+        { id: 'aberto-1', tipo: 'entrada', valor: 40, forma: 'Dinheiro', conta: 'balcao', criadoEm: '2026-12-20T10:00:00.000Z' }
+    ],
+    caixaBanco: [],
+    pendentes: [],
+    fechamentosCaixa: [],
+    caixaConfig: { inicialBalcao: 0, inicialBanco: 0 }
+};
+var fechDia = tot.registrarFechamentoCaixa(f, '2026-12-01', '2026-12-21', { id: 'fech-dia', criadoEm: '2026-12-21T18:00:00.000Z', porPeriodo: false });
+assert.strictEqual(fechDia.ok, true);
+assert.ok(f.caixaConfig.cortePainelEm, 'fechar o aberto atual avanca o corte temporal');
+assert.strictEqual(tot.totaisCaixaUnico(f, { modo: 'aberto', incluirAbertura: true }).entradas, 0, 'fechar o aberto atual zera o painel');
+
 console.log('caixa-painel-fechamento: provas a-d ok');
