@@ -785,6 +785,15 @@ function aplicarComissaoCamposPecaOs(item) {
     }
     item.funcionarioNome = dados.nome || nomeSel || '';
     item.comissaoPct = ehTipoMaoAmortOriginal(tipoMao) ? 0 : (dados.pct || 0);
+    if (!ehTipoMaoAmortOriginal(tipoMao)) {
+        item.comissaoSobreLucro = true;
+        if (typeof baseLucroPeca === 'function' && typeof itemTemCustoGravado === 'function' && itemTemCustoGravado(item)) {
+            item.comissaoBase = baseLucroPeca(item);
+        } else if (typeof baseItemComissao === 'function') {
+            item.comissaoSobreLucro = false;
+            item.comissaoBase = baseItemComissao(item);
+        }
+    }
     item.comissaoValor = valorComissaoDoItemMao(item, dados);
     return item;
 }
@@ -800,6 +809,9 @@ function recalcularComissaoItemOs(it) {
     if (!it.funcionarioNome) it.funcionarioNome = dados.nome;
     if (ehTipoMaoAmortOriginal(it.tipoMao)) it.comissaoPct = 0;
     else if (it.comissaoPct == null || it.comissaoPct === '') it.comissaoPct = dados.pct || 0;
+    if (it.comissaoSobreLucro === true && typeof baseLucroPeca === 'function' && itemTemCustoGravado(it)) {
+        it.comissaoBase = baseLucroPeca(it);
+    }
     it.comissaoValor = valorComissaoDoItemMao(it, dados);
 }
 
@@ -830,16 +842,30 @@ function atualizarPreviewComissaoPeca() {
         return;
     }
     var vendaUnit = parseMoeda(document.getElementById('itemValor') && document.getElementById('itemValor').value);
-    var base = qtd * vendaUnit;
+    var custoUnit = parseMoeda(document.getElementById('itemCusto') && document.getElementById('itemCusto').value);
+    var itemPrev = {
+        tipo: 'peca',
+        qtd: qtd,
+        valorUnit: vendaUnit,
+        custoUnit: custoUnit,
+        valor: qtd * vendaUnit,
+        custo: qtd * custoUnit,
+        comissaoSobreLucro: true,
+        funcionarioId: fid,
+        comissaoPct: dados.pct || 0
+    };
+    var base = typeof baseLucroPeca === 'function' ? baseLucroPeca(itemPrev) : Math.max(0, (vendaUnit - custoUnit) * qtd);
     var com = calcularValorComissaoMao(base, dados.pct || 0);
-    if (!(dados.pct > 0)) {
+    if (!(dados.pct > 0) && dados.pct !== 0) {
         el.textContent = (dados.nome || 'Funcionário') + ' — sem % de ' + tipoLbl + ' no cadastro.';
         el.style.color = '#b91c1c';
         return;
     }
     el.style.color = '#14532d';
-    el.textContent = (dados.nome || 'Funcionário') + ' · ' + tipoLbl + ': ' + (dados.pct || 0) + '%' +
-        (base > 0 ? ' → ' + moeda(com) : '');
+    el.textContent = typeof textoPreviewComissao === 'function'
+        ? textoPreviewComissao(dados.nome, tipoLbl, base, dados.pct || 0, com, 'lucro')
+        : ((dados.nome || 'Funcionário') + ' · ' + tipoLbl + ': base ' + moeda(base) +
+            ' · ' + (dados.pct || 0) + '% → ' + moeda(com));
 }
 
 document.getElementById('btnAddItem').addEventListener('click', function () {
@@ -984,23 +1010,9 @@ function valorFixoAmortecedorOriginal(f, tipo) {
 }
 
 function pctComissaoPorTipo(f, tipo) {
+    if (typeof pctCadastroTipo === 'function') return pctCadastroTipo(f, tipo);
     if (!f) return 0;
-    var t = tipo || 'servico';
-    if (ehTipoMaoAmortOriginal(t)) return 0;
-    var pct = 0;
-    if (t === 'alinhamento') pct = Number(f.comissaoAlinhamentoPct);
-    else if (t === 'amortecedor') pct = Number(f.comissaoAmortecedorPct);
-    else pct = Number(f.comissaoServicoPct != null ? f.comissaoServicoPct : f.comissaoPct);
-    if (isNaN(pct) || pct < 0) pct = 0;
-    /* legado só entra se o tipo ainda não tem percentual próprio, inclusive 0% */
-    var campoTipo = t === 'alinhamento'
-        ? f.comissaoAlinhamentoPct
-        : (t === 'amortecedor' ? f.comissaoAmortecedorPct : f.comissaoServicoPct);
-    if ((campoTipo == null || campoTipo === '') && pct <= 0 && f.comissaoPct != null) {
-        var leg = Number(f.comissaoPct);
-        if (!isNaN(leg) && leg > 0) pct = leg;
-    }
-    return pct;
+    return 0;
 }
 
 function obterDadosComissaoFuncionario(fid, tipoMao) {
@@ -1010,13 +1022,20 @@ function obterDadosComissaoFuncionario(fid, tipoMao) {
     try {
         f = listarFuncionariosInterno().find(function (x) { return x && String(x.id) === String(fid); }) || null;
     } catch (e0) { f = null; }
-    if (!f) {
-        try {
-            comCanalInterno(function () {
-                f = (carregar().funcionarios || []).find(function (x) { return x && String(x.id) === String(fid); }) || null;
-            });
-        } catch (e1) { /* ok */ }
-    }
+    try {
+        comCanalInterno(function () {
+            var outro = (carregar().funcionarios || []).find(function (x) { return x && String(x.id) === String(fid); }) || null;
+            if (typeof mesclarCamposComissaoFuncionario === 'function') f = mesclarCamposComissaoFuncionario(f, outro);
+            else if (!f) f = outro;
+        });
+    } catch (e1) { /* ok */ }
+    try {
+        if (typeof carregarMain === 'function') {
+            var mainF = ((carregarMain() || {}).funcionarios || []).find(function (x) { return x && String(x.id) === String(fid); }) || null;
+            if (typeof mesclarCamposComissaoFuncionario === 'function') f = mesclarCamposComissaoFuncionario(f, mainF);
+            else if (!f) f = mainF;
+        }
+    } catch (e2) { /* ok */ }
     if (f) {
         out.nome = f.nome || '';
         if (ehTipoMaoAmortOriginal(out.tipo)) {
@@ -1039,7 +1058,11 @@ function valorComissaoDoItemMao(it, dados) {
     }
     var pctItem = it && it.comissaoPct != null && it.comissaoPct !== '' ? Number(it.comissaoPct) : NaN;
     var pct = !isNaN(pctItem) ? pctItem : ((dados && dados.pct != null) ? Number(dados.pct) || 0 : 0);
-    return calcularValorComissaoMao(it && it.valor, pct);
+    var base = it && it.valor;
+    if (it && (it.tipo || 'peca') !== 'mao' && typeof baseItemComissao === 'function') {
+        base = baseItemComissao(it);
+    }
+    return calcularValorComissaoMao(base, pct);
 }
 
 function calcularValorComissaoMao(valorMo, pct) {
@@ -1237,12 +1260,17 @@ window._osSalvando = false;
     var pt = document.getElementById('pecaTipoComissao');
     var pq = document.getElementById('itemQtd');
     var pv = document.getElementById('itemValor');
+    var pc = document.getElementById('itemCusto');
     if (pf) pf.addEventListener('change', atualizarPreviewComissaoPeca);
     if (pt) pt.addEventListener('change', atualizarPreviewComissaoPeca);
     if (pq) pq.addEventListener('input', atualizarPreviewComissaoPeca);
     if (pv) {
         pv.addEventListener('input', atualizarPreviewComissaoPeca);
         pv.addEventListener('change', atualizarPreviewComissaoPeca);
+    }
+    if (pc) {
+        pc.addEventListener('input', atualizarPreviewComissaoPeca);
+        pc.addEventListener('change', atualizarPreviewComissaoPeca);
     }
 })();
 
@@ -1680,6 +1708,10 @@ function editarAtendimento(id, placaHint) {
             unidade: it.unidade || ''
         };
         if ((row.tipo || 'peca') !== 'mao') normalizarPecaItem(row);
+        if (it.comissaoSobreLucro === true) {
+            row.comissaoSobreLucro = true;
+            if (it.comissaoBase != null) row.comissaoBase = Number(it.comissaoBase) || 0;
+        }
         return row;
     });
     /* Compatibilidade: valor único antigo de mão de obra vira um item */

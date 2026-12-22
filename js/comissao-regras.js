@@ -89,50 +89,159 @@ function pctCongeladoItem(it) {
     return p;
 }
 
+function campoPctPreenchido(v) {
+    return v != null && v !== '';
+}
+
 function pctCadastroTipo(f, tipoMao) {
     if (!f) return 0;
     var t = tipoMao || 'servico';
+    if (t === 'amortecedor-original' || t === 'amortecedorOriginal' ||
+        t === 'amortecedor-original-2' || t === 'amortecedorOriginal2') return 0;
     if (typeof ehTipoMaoAmortOriginal === 'function' && ehTipoMaoAmortOriginal(t)) return 0;
     var campo = t === 'alinhamento'
         ? f.comissaoAlinhamentoPct
         : (t === 'amortecedor' ? f.comissaoAmortecedorPct : f.comissaoServicoPct);
-    if (campo != null && campo !== '') {
+    if (campoPctPreenchido(campo)) {
         var p = Number(campo);
         return isNaN(p) || p < 0 ? 0 : p;
     }
-    if (f.comissaoPct != null && f.comissaoPct !== '') {
+    if (campoPctPreenchido(f.comissaoPct)) {
         var leg = Number(f.comissaoPct);
         return isNaN(leg) || leg < 0 ? 0 : leg;
     }
     return 0;
 }
 
-function baseItemComissao(it) {
+function mesclarCamposComissaoFuncionario(base, extra) {
+    var out = Object.assign({}, base || {});
+    if (!extra) return out;
+    ['comissaoPct', 'comissaoAlinhamentoPct', 'comissaoServicoPct', 'comissaoAmortecedorPct',
+        'comissaoAmortecedorOriginalValor', 'comissaoAmortecedorOriginalValor2', 'nome'].forEach(function (campo) {
+        if (!campoPctPreenchido(out[campo]) && campoPctPreenchido(extra[campo])) out[campo] = extra[campo];
+    });
+    if (!out.id && extra.id) out.id = extra.id;
+    return out;
+}
+
+function itemEhMaoComissao(it) {
+    return !!(it && ((it.tipo || '') === 'mao' || (it.origem || '') === 'mao'));
+}
+
+function itemTemCustoGravado(it) {
+    if (!it || itemEhMaoComissao(it)) return false;
+    if (it.custoUnit != null && it.custoUnit !== '') return true;
+    if (it.custo != null && it.custo !== '') return true;
+    return false;
+}
+
+function qtdItemComissao(it) {
+    return Math.max(1, Number(it && it.qtd) || 1);
+}
+
+function vendaUnitariaItem(it) {
     if (!it) return 0;
-    if (it.total != null) return crMoeda(it.total);
-    if (it.valor != null) return crMoeda(it.valor);
-    var q = Math.max(1, Number(it.qtd) || 1);
-    if (it.venda != null) return crMoeda((Number(it.venda) || 0) * q);
+    if (it.valorUnit != null && it.valorUnit !== '') return Number(it.valorUnit) || 0;
+    if (it.venda != null && it.venda !== '') return Number(it.venda) || 0;
+    var q = qtdItemComissao(it);
+    if (it.total != null) return (Number(it.total) || 0) / q;
+    if (it.valor != null) return (Number(it.valor) || 0) / q;
     return 0;
 }
 
-function comissaoCheiaItem(it) {
+function custoUnitarioItem(it) {
+    if (!it) return 0;
+    if (it.custoUnit != null && it.custoUnit !== '') return Number(it.custoUnit) || 0;
+    var q = qtdItemComissao(it);
+    if (it.venda != null && (it.origem || it.total != null) && !itemEhMaoComissao(it)) {
+        return Number(it.custo) || 0;
+    }
+    if (it.custo != null && it.custo !== '') return (Number(it.custo) || 0) / q;
+    return 0;
+}
+
+function baseVendaItem(it) {
+    if (!it) return 0;
+    if (it.total != null) return crMoeda(it.total);
+    if (it.valor != null) return crMoeda(it.valor);
+    return crMoeda(vendaUnitariaItem(it) * qtdItemComissao(it));
+}
+
+function baseLucroPeca(it) {
+    var lucroUnit = vendaUnitariaItem(it) - custoUnitarioItem(it);
+    if (lucroUnit < 0) lucroUnit = 0;
+    return crMoeda(lucroUnit * qtdItemComissao(it));
+}
+
+function baseItemComissao(it) {
+    if (!it) return 0;
+    if (it.comissaoBase != null && it.comissaoBase !== '' && it.comissaoSobreLucro === true) {
+        return Math.max(0, crMoeda(it.comissaoBase));
+    }
+    if (!itemEhMaoComissao(it) && it.comissaoSobreLucro === true && itemTemCustoGravado(it)) {
+        return baseLucroPeca(it);
+    }
+    return baseVendaItem(it);
+}
+
+function fatorDescontoDoc(doc) {
+    if (!doc) return 1;
+    var bruto = Number(doc.totalBruto);
+    if (!(bruto > 0.009)) {
+        bruto = 0;
+        (doc.itens || []).forEach(function (it) {
+            bruto += baseVendaItem(it);
+        });
+        bruto = crMoeda(bruto);
+    }
+    var total = crTotalDoc(doc);
+    if (!(bruto > 0.009)) return 1;
+    var f = total / bruto;
+    if (f < 0) f = 0;
+    if (f > 1) f = 1;
+    return f;
+}
+
+function textoPreviewComissao(nome, tipoLbl, base, pct, valor, extra) {
+    var txt = (nome || 'Funcionário') + ' · ' + (tipoLbl || 'Serviço') +
+        ': base ' + (typeof moeda === 'function' ? moeda(base) : ('R$ ' + Number(base).toFixed(2).replace('.', ','))) +
+        ' · ' + pct + '% → ' + (typeof moeda === 'function' ? moeda(valor) : ('R$ ' + Number(valor).toFixed(2).replace('.', ',')));
+    if (extra) txt += ' · ' + extra;
+    return txt;
+}
+
+function comissaoCheiaItem(it, doc) {
     if (!it || !it.funcionarioId) return { pct: 0, valor: 0, base: 0 };
     var base = baseItemComissao(it);
-    var tipo = it.tipoMao || ((it.tipo || it.origem) === 'mao' ? 'servico' : '');
+    var tipo = it.tipoMao || (itemEhMaoComissao(it) ? 'servico' : '');
+    var fator = fatorDescontoDoc(doc);
+    var baseDesc = crMoeda(base * fator);
+    if (baseDesc < 0) baseDesc = 0;
+    var semCustoAntigo = !itemEhMaoComissao(it) && it.comissaoSobreLucro !== true && !itemTemCustoGravado(it);
     if (typeof ehTipoMaoAmortOriginal === 'function' && ehTipoMaoAmortOriginal(tipo)) {
         var fixo = it.comissaoValor != null ? Number(it.comissaoValor) : 0;
-        return { pct: 0, valor: crMoeda(fixo), base: base, pctTxt: 'fixo' };
+        return { pct: 0, valor: crMoeda(crMoeda(fixo) * fator), base: baseDesc, pctTxt: 'fixo', semCustoAntigo: semCustoAntigo };
+    }
+    if (tipo === 'amortecedor-original' || tipo === 'amortecedor-original-2') {
+        var fixo2 = it.comissaoValor != null ? Number(it.comissaoValor) : 0;
+        return { pct: 0, valor: crMoeda(crMoeda(fixo2) * fator), base: baseDesc, pctTxt: 'fixo', semCustoAntigo: semCustoAntigo };
     }
     var pct = pctCongeladoItem(it);
     if (pct == null) {
         if (it.comissaoValor != null && Number(it.comissaoValor) > 0 && base > 0) {
-            return { pct: 0, valor: crMoeda(it.comissaoValor), base: base, pctTxt: 'gravado' };
+            return { pct: 0, valor: crMoeda(Number(it.comissaoValor) * fator), base: baseDesc, pctTxt: 'gravado', semCustoAntigo: semCustoAntigo };
         }
         pct = 0;
     }
-    var valor = pct > 0 && base > 0 ? crMoeda(base * pct / 100) : 0;
-    return { pct: pct, valor: valor, base: base, pctTxt: String(pct) + '%' };
+    var valor = pct > 0 && baseDesc > 0 ? crMoeda(baseDesc * pct / 100) : 0;
+    return {
+        pct: pct,
+        valor: valor,
+        base: baseDesc,
+        pctTxt: String(pct) + '%',
+        semCustoAntigo: semCustoAntigo,
+        sobreLucro: it.comissaoSobreLucro === true
+    };
 }
 
 function itensComissaoDocumento(doc, db, op) {
@@ -151,7 +260,7 @@ function itensComissaoDocumento(doc, db, op) {
         var fid = it.funcionarioId ? String(it.funcionarioId) : String(fidDoc || '');
         if (!fid) return;
         if (op.funcionarioId && fid !== String(op.funcionarioId)) return;
-        var cheia = comissaoCheiaItem(Object.assign({}, it, { funcionarioId: fid }));
+        var cheia = comissaoCheiaItem(Object.assign({}, it, { funcionarioId: fid }), doc);
         var valor = crMoeda(cheia.valor * prop);
         var baseRec = crMoeda(cheia.base * prop);
         if (!(valor > 0.009) && !(cheia.pct === 0 && cheia.base > 0)) {
@@ -173,6 +282,8 @@ function itensComissaoDocumento(doc, db, op) {
             valorRecebidoDoc: recebido,
             pct: cheia.pct,
             pctTxt: cheia.pctTxt,
+            semCustoAntigo: !!cheia.semCustoAntigo,
+            sobreLucro: !!cheia.sobreLucro,
             comissaoCheia: cheia.valor,
             valor: valor,
             data: String(doc.entrada || doc.dataEmissao || doc.data || doc.criadoEm || '').slice(0, 10)
@@ -318,6 +429,12 @@ if (typeof module !== 'undefined' && module.exports) {
         proporcaoRecebidaDoc: proporcaoRecebidaDoc,
         pctCongeladoItem: pctCongeladoItem,
         pctCadastroTipo: pctCadastroTipo,
+        mesclarCamposComissaoFuncionario: mesclarCamposComissaoFuncionario,
+        itemTemCustoGravado: itemTemCustoGravado,
+        baseLucroPeca: baseLucroPeca,
+        baseItemComissao: baseItemComissao,
+        fatorDescontoDoc: fatorDescontoDoc,
+        textoPreviewComissao: textoPreviewComissao,
         comissaoCheiaItem: comissaoCheiaItem,
         itensComissaoDocumento: itensComissaoDocumento,
         listarItensComissaoPeriodo: listarItensComissaoPeriodo,

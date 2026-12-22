@@ -169,16 +169,14 @@ function preencherFormFuncionario(f) {
         dtEnt.value = String(f.dataEntrada || f.criadoEm || '').slice(0, 10);
     }
     preencherDadosPontoFormFunc(f);
-    var leg = f.comissaoPct != null ? Number(f.comissaoPct) : 40;
-    if (isNaN(leg)) leg = 40;
     var a = document.getElementById('pfComissaoAlinhamento');
     var s = document.getElementById('pfComissaoServico');
     var m = document.getElementById('pfComissaoAmortecedor');
     var o = document.getElementById('pfComissaoAmortecedorOriginal');
     var o2 = document.getElementById('pfComissaoAmortecedorOriginal2');
-    if (a) a.value = f.comissaoAlinhamentoPct != null ? f.comissaoAlinhamentoPct : leg;
-    if (s) s.value = f.comissaoServicoPct != null ? f.comissaoServicoPct : leg;
-    if (m) m.value = f.comissaoAmortecedorPct != null ? f.comissaoAmortecedorPct : leg;
+    if (a) a.value = f.comissaoAlinhamentoPct != null && f.comissaoAlinhamentoPct !== '' ? f.comissaoAlinhamentoPct : (f.comissaoPct != null ? f.comissaoPct : '');
+    if (s) s.value = f.comissaoServicoPct != null && f.comissaoServicoPct !== '' ? f.comissaoServicoPct : (f.comissaoPct != null ? f.comissaoPct : '');
+    if (m) m.value = f.comissaoAmortecedorPct != null && f.comissaoAmortecedorPct !== '' ? f.comissaoAmortecedorPct : (f.comissaoPct != null ? f.comissaoPct : '');
     function txtRs(v) {
         var n = Number(v);
         if (isNaN(n) || n <= 0) return '';
@@ -187,7 +185,7 @@ function preencherFormFuncionario(f) {
     if (o) o.value = txtRs(f.comissaoAmortecedorOriginalValor);
     if (o2) o2.value = txtRs(f.comissaoAmortecedorOriginalValor2);
     var pctEl = document.getElementById('pfComissaoPct');
-    if (pctEl) pctEl.value = f.comissaoServicoPct != null ? f.comissaoServicoPct : leg;
+    if (pctEl) pctEl.value = f.comissaoServicoPct != null && f.comissaoServicoPct !== '' ? f.comissaoServicoPct : (f.comissaoPct != null ? f.comissaoPct : '');
     var pinEl = document.getElementById('pfPinFunc');
     if (pinEl) pinEl.value = '';
     if (pinEl) pinEl.placeholder = f.pin ? 'PIN já definido (deixe em branco para manter)' : 'Ex: 1234';
@@ -761,7 +759,11 @@ function listarFuncionariosParaSelect(soAtivos) {
                 funcionarioEstaExcluido(id, mapaEx, f.atualizadoEm || f.criadoEm)) return;
             var prev = map[id];
             if (!prev || String(f.atualizadoEm || f.criadoEm || '') >= String(prev.atualizadoEm || prev.criadoEm || '')) {
-                map[id] = f;
+                map[id] = typeof mesclarCamposComissaoFuncionario === 'function'
+                    ? mesclarCamposComissaoFuncionario(f, prev)
+                    : f;
+            } else if (typeof mesclarCamposComissaoFuncionario === 'function') {
+                map[id] = mesclarCamposComissaoFuncionario(prev, f);
             }
         });
     }
@@ -915,7 +917,8 @@ function listarComissoes(filtroFuncId, mesYYYYMM, iniYmd, fimYmd) {
                 data: dataDoc,
                 cliente: doc.clienteNome || (origem === 'venda' ? ('Venda Nº ' + (doc.numero || '')) : (typeof nomeAtendimento === 'function' ? nomeAtendimento(db, doc) : '—')),
                 placa: doc.placa || '',
-                desc: (origem === 'venda' ? '[Venda] ' : '') + it.desc,
+                desc: (origem === 'venda' ? '[Venda] ' : '') + it.desc +
+                    (it.semCustoAntigo ? ' · sem custo gravado — comissão sobre a venda' : ''),
                 base: it.baseRecebida,
                 pct: it.pct,
                 pctTxt: it.pctTxt,

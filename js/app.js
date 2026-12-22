@@ -7402,15 +7402,17 @@ if (typeof window.enterProximoCampo === 'function') {
     window.enterProximoCampo(['cliNome', 'cliApelido', 'cliCpf', 'cliCnpj', 'cliTel', 'cliEmail', 'cliCidade',
         'cliCep', 'cliEndereco', 'cliNumero'], 'btnSalvarCli');
 }
-['vdProdQtd', 'vdProdVenda'].forEach(function (id) {
+['vdProdQtd', 'vdProdVenda', 'vdProdCusto'].forEach(function (id) {
     document.getElementById(id).addEventListener('input', function () {
         atualizarTotalLinhaEstoque();
         if (id === 'vdProdQtd') atualizarResumoEstoqueVenda();
+        if (typeof atualizarPreviewComissaoEstoqueVd === 'function') atualizarPreviewComissaoEstoqueVd();
     });
 });
 document.getElementById('vdProdUn').addEventListener('change', atualizarResumoEstoqueVenda);
 document.getElementById('vdProdCusto').addEventListener('input', function () {
     recalcVendaDeCusto('vdProdCusto', 'vdProdMargem', 'vdProdVenda', atualizarTotalLinhaEstoque);
+    if (typeof atualizarPreviewComissaoEstoqueVd === 'function') atualizarPreviewComissaoEstoqueVd();
 });
 document.getElementById('vdProdMargem').addEventListener('input', function () {
     recalcVendaDeCusto('vdProdCusto', 'vdProdMargem', 'vdProdVenda', atualizarTotalLinhaEstoque);
@@ -7513,11 +7515,15 @@ document.getElementById('vdTipo').addEventListener('change', function () {
     }
 });
 
-['vdAvQtd', 'vdAvVenda'].forEach(function (id) {
-    document.getElementById(id).addEventListener('input', atualizarTotalLinhaAvulso);
+['vdAvQtd', 'vdAvVenda', 'vdAvCusto'].forEach(function (id) {
+    document.getElementById(id).addEventListener('input', function () {
+        atualizarTotalLinhaAvulso();
+        if (typeof atualizarPreviewComissaoAvulsoVd === 'function') atualizarPreviewComissaoAvulsoVd();
+    });
 });
 document.getElementById('vdAvCusto').addEventListener('input', function () {
     recalcVendaDeCusto('vdAvCusto', 'vdAvMargem', 'vdAvVenda', atualizarTotalLinhaAvulso);
+    if (typeof atualizarPreviewComissaoAvulsoVd === 'function') atualizarPreviewComissaoAvulsoVd();
 });
 document.getElementById('vdAvMargem').addEventListener('input', function () {
     recalcVendaDeCusto('vdAvCusto', 'vdAvMargem', 'vdAvVenda', atualizarTotalLinhaAvulso);
@@ -7661,7 +7667,14 @@ function aplicarComissaoCamposNoItemVenda(item, funcId, tipoId, qtd) {
         item.comissaoValor = +((Number(dados.valorFixo) || 0) * q).toFixed(2);
     } else if (typeof calcularValorComissaoMao === 'function') {
         item.comissaoPct = dados.pct || 0;
-        var base = Number(item.total != null ? item.total : item.venda) || 0;
+        var ehMaoItem = (item.origem || item.tipo || '') === 'mao';
+        if (!ehMaoItem) {
+            item.comissaoSobreLucro = true;
+            item.comissaoBase = typeof baseLucroPeca === 'function' ? baseLucroPeca(item) : 0;
+        }
+        var base = (!ehMaoItem && typeof baseItemComissao === 'function')
+            ? baseItemComissao(item)
+            : (Number(item.total != null ? item.total : item.venda) || 0);
         item.comissaoValor = calcularValorComissaoMao(base, item.comissaoPct);
     } else {
         item.comissaoPct = dados.pct || 0;
@@ -7701,12 +7714,17 @@ function atualizarPreviewComissaoCamposVenda(funcId, tipoId, qtdId, vendaId, pre
         return;
     }
     var venda = Number(document.getElementById(vendaId) && document.getElementById(vendaId).value) || 0;
-    var base = qtd * venda;
+    var custoId = vendaId === 'vdProdVenda' ? 'vdProdCusto' : (vendaId === 'vdAvVenda' ? 'vdAvCusto' : '');
+    var custo = custoId ? (Number(document.getElementById(custoId) && document.getElementById(custoId).value) || 0) : 0;
+    var itemPrev = { origem: 'estoque', qtd: qtd, venda: venda, custo: custo, total: qtd * venda, comissaoSobreLucro: true };
+    var base = typeof baseLucroPeca === 'function' ? baseLucroPeca(itemPrev) : Math.max(0, (venda - custo) * qtd);
     var com = (typeof calcularValorComissaoMao === 'function')
         ? calcularValorComissaoMao(base, dados.pct || 0)
         : +((base * (dados.pct || 0)) / 100).toFixed(2);
-    el.textContent = (dados.nome || 'Funcionário') + ' · ' + tipoLbl + ': ' + (dados.pct || 0) + '%' +
-        (base > 0 ? ' → ' + moeda(com) : '');
+    el.textContent = typeof textoPreviewComissao === 'function'
+        ? textoPreviewComissao(dados.nome, tipoLbl, base, dados.pct || 0, com, 'lucro')
+        : ((dados.nome || 'Funcionário') + ' · ' + tipoLbl + ': base ' + moeda(base) +
+            ' · ' + (dados.pct || 0) + '% → ' + moeda(com));
     el.style.color = '#8fe0b8';
 }
 
@@ -7739,7 +7757,12 @@ function recalcularComissaoItemVenda(it) {
         if (!pctJa) dadosMo.pct = dadosCad.pct || 0;
     }
     var q = Math.max(1, Number(it.qtd) || 1);
-    var base = Number(it.total != null ? it.total : ((Number(it.venda) || 0) * q)) || 0;
+    if (!ehMao && it.comissaoSobreLucro === true && typeof baseLucroPeca === 'function') {
+        it.comissaoBase = baseLucroPeca(it);
+    }
+    var base = (!ehMao && typeof baseItemComissao === 'function')
+        ? baseItemComissao(it)
+        : (Number(it.total != null ? it.total : ((Number(it.venda) || 0) * q)) || 0);
     if (typeof ehTipoMaoAmortOriginal === 'function' && ehTipoMaoAmortOriginal(tipoMao)) {
         it.comissaoPct = 0;
         it.comissaoValor = +((Number(dadosMo.valorFixo) || 0) * q).toFixed(2);
@@ -9303,7 +9326,7 @@ function comissaoItensAtendimento(a) {
         var temCom = ehMao || (it.funcionarioId && it.tipoMao) || (Number(it.comissaoValor) > 0.009);
         if (!temCom) return;
         if (!it.funcionarioId) return;
-        var cheia = typeof comissaoCheiaItem === 'function' ? comissaoCheiaItem(it) : { valor: Number(it.comissaoValor) || 0 };
+        var cheia = typeof comissaoCheiaItem === 'function' ? comissaoCheiaItem(it, a) : { valor: Number(it.comissaoValor) || 0 };
         var prop = typeof proporcaoRecebidaDoc === 'function' ? proporcaoRecebidaDoc(a, dbComissaoDoc, 'atendimentoId') : (typeof docEstaPago === 'function' && docEstaPago(a) ? 1 : 0);
         if (typeof documentoGeraComissao === 'function' && !documentoGeraComissao(a, dbComissaoDoc, 'atendimentoId')) prop = 0;
         var valor = +((Number(cheia.valor) || 0) * prop).toFixed(2);
@@ -9430,7 +9453,7 @@ function calcularRelatorioOficina(periodo) {
             var fid = it.funcionarioId || (ehMao ? (o.mecanicoId || o.funcionarioId) : '');
             if (!fid) return;
             var itemCalc = Object.assign({}, it, { funcionarioId: fid });
-            var cheiaVd = typeof comissaoCheiaItem === 'function' ? comissaoCheiaItem(itemCalc) : { valor: Number(it.comissaoValor) || 0 };
+            var cheiaVd = typeof comissaoCheiaItem === 'function' ? comissaoCheiaItem(itemCalc, o) : { valor: Number(it.comissaoValor) || 0 };
             var propVd = typeof proporcaoRecebidaDoc === 'function' ? proporcaoRecebidaDoc(o, db, 'vendaId') : (pagoV ? 1 : 0);
             if (typeof documentoGeraComissao === 'function' && !documentoGeraComissao(o, db, 'vendaId')) propVd = 0;
             var valorLinha = +((Number(cheiaVd.valor) || 0) * propVd).toFixed(2);
