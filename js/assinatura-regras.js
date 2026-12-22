@@ -35,6 +35,8 @@ function validarAcessoAssinatura(pack, tokenPedido, docIdPedido, agora) {
     return { ok: true, documentoId: docId, documento: pack.documento, somenteLeitura: true };
 }
 
+var CAMPOS_ASSINATURA_PUBLICA = ['assinaturaCliente', 'assinadoEm', 'atualizadoEm', 'token', 'atendimentoId', 'vendaId'];
+
 function escritaAssinaturaPermitida(campos) {
     campos = campos || {};
     for (var i = 0; i < CAMPOS_COMERCIAIS.length; i++) {
@@ -42,7 +44,45 @@ function escritaAssinaturaPermitida(campos) {
             return { ok: false, erro: 'O link de assinatura não altera valor, item ou pagamento.' };
         }
     }
+    var keys = Object.keys(campos);
+    for (var k = 0; k < keys.length; k++) {
+        if (CAMPOS_ASSINATURA_PUBLICA.indexOf(keys[k]) < 0) {
+            return { ok: false, erro: 'O link de assinatura não altera valor, item ou pagamento.' };
+        }
+    }
     return { ok: true };
+}
+
+function podeGravarAssinaturaPublica(pack, tokenPedido, campos, agora) {
+    var acesso = validarAcessoAssinatura(pack, tokenPedido, null, agora);
+    if (!acesso.ok) return acesso;
+    if (pack.assinaturaCliente) return { ok: false, erro: 'Este documento já possui assinatura.' };
+    var escrita = escritaAssinaturaPermitida(campos || {});
+    if (!escrita.ok) return escrita;
+    if (!campos || !campos.assinaturaCliente) return { ok: false, erro: 'Falta a assinatura.' };
+    return { ok: true, colecao: 'joninha_assinaturas', docId: String(tokenPedido) };
+}
+
+function receberAssinaturaNoSync(os, pack) {
+    if (!os || !pack || !pack.assinaturaCliente) return os;
+    if (pack.token && os.tokenAssinatura && String(pack.token) !== String(os.tokenAssinatura)) return os;
+    os.assinaturaCliente = pack.assinaturaCliente;
+    os.assinadoEm = pack.assinadoEm || null;
+    if (pack.token) os.tokenAssinatura = pack.token;
+    return os;
+}
+
+function payloadBaseFuncionario(clientes, quando) {
+    return {
+        clientes: clientes || [],
+        atualizadoEm: quando || new Date().toISOString()
+    };
+}
+
+function funcionarioSoAlteraClientes(payload) {
+    var keys = Object.keys(payload || {});
+    if (!keys.length) return false;
+    return keys.every(function (k) { return k === 'clientes' || k === 'atualizadoEm'; });
 }
 
 if (typeof module !== 'undefined' && module.exports) {
@@ -51,6 +91,10 @@ if (typeof module !== 'undefined' && module.exports) {
         marcarPrazoAssinatura: marcarPrazoAssinatura,
         validarAcessoAssinatura: validarAcessoAssinatura,
         escritaAssinaturaPermitida: escritaAssinaturaPermitida,
-        documentoIdDoPack: documentoIdDoPack
+        documentoIdDoPack: documentoIdDoPack,
+        podeGravarAssinaturaPublica: podeGravarAssinaturaPublica,
+        receberAssinaturaNoSync: receberAssinaturaNoSync,
+        payloadBaseFuncionario: payloadBaseFuncionario,
+        funcionarioSoAlteraClientes: funcionarioSoAlteraClientes
     };
 }

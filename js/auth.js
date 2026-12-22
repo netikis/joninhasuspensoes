@@ -365,7 +365,11 @@ return { ok: false, erro: 'Nuvem sem configuração Firebase.' };
 return { ok: false, erro: 'Nenhum login de funcionário para enviar.' };
     }
     try {
-var sessao = await initFirebaseApp();
+if (!(typeof usuarioNuvemLogado === 'function' && usuarioNuvemLogado()) ||
+    (typeof usuarioNuvemEhAnonimo === 'function' && usuarioNuvemEhAnonimo())) {
+    return { ok: false, erro: 'Entre com o login da equipe para enviar os acessos.' };
+}
+var sessao = await obterSessaoFirebase();
 await sessao.fsMod.setDoc(
     sessao.fsMod.doc(sessao.dbFs, COL_LOGINS_FUNC_NUVEM, DOC_LOGINS_FUNC_NUVEM),
     pack
@@ -475,7 +479,11 @@ async function puxarLoginsFuncNuvem() {
 return { ok: false, erro: 'Nuvem sem configuração Firebase.' };
     }
     try {
-var sessao = await initFirebaseApp();
+if (!(typeof usuarioNuvemLogado === 'function' && usuarioNuvemLogado()) ||
+    (typeof usuarioNuvemEhAnonimo === 'function' && usuarioNuvemEhAnonimo())) {
+    return { ok: false, erro: 'Entre com o login da equipe para ler os acessos.' };
+}
+var sessao = await obterSessaoFirebase();
 var snap = await sessao.fsMod.getDoc(
     sessao.fsMod.doc(sessao.dbFs, COL_LOGINS_FUNC_NUVEM, DOC_LOGINS_FUNC_NUVEM)
 );

@@ -1,0 +1,92 @@
+rules_version = '2';
+/* Rascunho. Não publicar nesta etapa. */
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function autenticadoComEmail() {
+      return request.auth != null
+        && request.auth.token.firebase.sign_in_provider != 'anonymous'
+        && request.auth.token.email != null;
+    }
+
+    function registroPapel() {
+      return get(/databases/$(database)/documents/joninha_papeis/$(request.auth.uid)).data;
+    }
+
+    function papelAtivo(nome) {
+      return autenticadoComEmail()
+        && exists(/databases/$(database)/documents/joninha_papeis/$(request.auth.uid))
+        && registroPapel().uid == request.auth.uid
+        && registroPapel().papel == nome
+        && registroPapel().ativo != false;
+    }
+
+    function admin() {
+      return papelAtivo('admin');
+    }
+
+    function funcionario() {
+      return papelAtivo('funcionario');
+    }
+
+    function equipe() {
+      return admin() || funcionario();
+    }
+
+    function assinaturaAindaAberta() {
+      return resource.data.assinaturaCliente == null
+        || resource.data.assinaturaCliente == '';
+    }
+
+    function assinaturaNoPrazo() {
+      return !('expiraEm' in resource.data)
+        || request.time < timestamp(resource.data.expiraEm);
+    }
+
+    function updatePublicoAssinatura() {
+      return request.resource.data.diff(resource.data).affectedKeys()
+          .hasOnly(['assinaturaCliente', 'assinadoEm', 'atualizadoEm', 'token', 'atendimentoId', 'vendaId'])
+        && assinaturaAindaAberta()
+        && assinaturaNoPrazo()
+        && request.resource.data.assinaturaCliente is string
+        && request.resource.data.assinaturaCliente.size() > 0;
+    }
+
+    match /joninha_papeis/{uid} {
+      allow get: if autenticadoComEmail() && request.auth.uid == uid;
+      allow list: if admin();
+      allow create, update, delete: if admin();
+    }
+
+    match /joninha_suspensoes_base/{docId} {
+      allow read: if equipe();
+      allow create, delete: if admin();
+      allow update: if admin()
+        || (funcionario()
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['clientes', 'atualizadoEm']));
+    }
+
+    match /joninha_suspensoes_atendimentos/{id} {
+      allow read, write: if equipe();
+    }
+
+    match /joninha_suspensoes_midia/{id} {
+      allow read, write: if equipe();
+    }
+
+    match /joninha_logins_func/{id} {
+      allow read, write: if admin();
+    }
+
+    match /joninha_assinaturas/{id} {
+      allow get: if true;
+      allow list: if equipe();
+      allow create: if equipe();
+      allow delete: if admin();
+      allow update: if equipe() || updatePublicoAssinatura();
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

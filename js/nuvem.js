@@ -1125,10 +1125,9 @@ async function sincronizarOficinaNuvem(opts) {
                 var sessao = await obterSessaonuvem();
                 await gravarNaNuvem(sessao.fsMod.setDoc(
                     sessao.fsMod.doc(sessao.dbFs, 'joninha_suspensoes_base', 'principal'),
-                    {
-                        clientes: db.clientes || [],
-                        atualizadoEm: new Date().toISOString()
-                    },
+                    typeof payloadBaseFuncionario === 'function'
+                        ? payloadBaseFuncionario(db.clientes || [], new Date().toISOString())
+                        : { clientes: db.clientes || [], atualizadoEm: new Date().toISOString() },
                     { merge: true }
                 ));
             }

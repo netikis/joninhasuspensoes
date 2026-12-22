@@ -3120,15 +3120,10 @@ async function enviarPackAssinaturaNuvem(pack) {
     if (!pack || !pack.token) return { ok: false };
     var col = (typeof COL_ASSINATURAS_NUVEM !== 'undefined') ? COL_ASSINATURAS_NUVEM : 'joninha_assinaturas';
     try {
-        var sessao = typeof obterFirestoreAssinaturasPublico === 'function'
-            ? await obterFirestoreAssinaturasPublico()
-            : null;
-        if (!sessao) {
-            var okAuth = (typeof usuarioNuvemLogado === 'function' && usuarioNuvemLogado()) ||
-                (typeof garantirSessaoNuvemQualquer === 'function' && await garantirSessaoNuvemQualquer());
-            if (!okAuth) return { ok: false, motivo: 'sem sessão nuvem' };
-            sessao = await obterSessaoFirebase();
-        }
+        var okAuthEnvio = (typeof usuarioNuvemLogado === 'function' && usuarioNuvemLogado()) &&
+            !(typeof usuarioNuvemEhAnonimo === 'function' && usuarioNuvemEhAnonimo());
+        if (!okAuthEnvio) return { ok: false, motivo: 'sem sessão da equipe' };
+        var sessao = await obterSessaoFirebase();
         var fsMod = sessao.fsMod;
         var dbFs = sessao.dbFs;
         var payload = (typeof packAssinaturaLeveParaNuvem === 'function')
@@ -3216,9 +3211,10 @@ async function puxarAssinaturaNuvemPorCampo(campo, valor) {
     if (!campo || valor == null || valor === '') return null;
     var col = (typeof COL_ASSINATURAS_NUVEM !== 'undefined') ? COL_ASSINATURAS_NUVEM : 'joninha_assinaturas';
     try {
-        var sessao = typeof obterFirestoreAssinaturasPublico === 'function'
-            ? await obterFirestoreAssinaturasPublico()
-            : null;
+        var logadoLista = (typeof usuarioNuvemLogado === 'function' && usuarioNuvemLogado()) &&
+            !(typeof usuarioNuvemEhAnonimo === 'function' && usuarioNuvemEhAnonimo());
+        if (!logadoLista) return null;
+        var sessao = await obterSessaoFirebase();
         if (!sessao) return null;
         var q = sessao.fsMod.query(
             sessao.fsMod.collection(sessao.dbFs, col),
