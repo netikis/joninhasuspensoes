@@ -10,6 +10,18 @@ function papelSessaoAtual() {
     return sessaoPapelAtual;
 }
 
+function sessaoEhFuncionario() {
+    if (sessaoPapelAtual === 'funcionario') return true;
+    if (sessaoPapelAtual === 'admin') return false;
+    return !!sessaoFuncionarioId;
+}
+
+function recusarAcaoFuncionario(msg) {
+    if (!sessaoEhFuncionario()) return false;
+    if (typeof toast === 'function') toast(msg || 'Funcionário não recebe pagamento.');
+    return true;
+}
+
 function liberarApp(opts) {
     opts = opts || {};
     try {
@@ -880,8 +892,26 @@ async function gravarRegistroPapel(registro) {
     );
 }
 
+async function atualizarAtivoPapelFuncionario(funcionario, ativo) {
+    if (!funcionario || !funcionario.authUid) return { ok: false, motivo: 'sem-uid' };
+    if (typeof sessaoEhFuncionario === 'function' && sessaoEhFuncionario()) {
+        return { ok: false, motivo: 'funcionario-nao-altera-papel' };
+    }
+    var atual = await buscarRegistroPapel(funcionario.authUid);
+    if (!atual) return { ok: false, motivo: 'sem-registro' };
+    var registro = Object.assign({}, atual, {
+        uid: String(funcionario.authUid),
+        ativo: ativo !== false
+    });
+    await gravarRegistroPapel(registro);
+    return { ok: true, registro: registro };
+}
+
 async function cadastrarAcessoFuncionarioNovo(funcionario, email, senha, deps) {
     deps = deps || {};
+    if (typeof sessaoEhFuncionario === 'function' && sessaoEhFuncionario()) {
+        return { ok: false, erro: 'Funcionário não altera papel.' };
+    }
     var mail = String(email || '').trim().toLowerCase();
     if (!funcionario || !funcionario.id || !mail || !senha) return { ok: false, erro: 'Informe e-mail e senha.' };
     var criado = deps.criarUsuario

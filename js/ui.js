@@ -141,6 +141,7 @@ function abrirPainel(id, btn, opcoes) {
     var papelAtual = typeof papelSessaoAtual === 'function' ? papelSessaoAtual() : (sessaoFuncionarioId ? 'funcionario' : null);
     if (papelAtual === 'funcionario' || sessaoFuncionarioId) {
         if (typeof podeAbrirPainel === 'function' ? !podeAbrirPainel('funcionario', id) : (id !== 'painelVeiculo' && id !== 'painelHistorico')) {
+            if (typeof toast === 'function') toast('Funcionário só abre OS e histórico.');
             id = 'painelVeiculo';
             btn = document.querySelector('.menu-grupo[data-grupo="oficina"] .nav-btn[data-panel="painelVeiculo"]') || btn;
         }

@@ -30,6 +30,19 @@ function papelDaSessao(entrada) {
     }
     var reg = registroDoUid(entrada.registros, user.uid);
     if (reg && String(reg.uid) === String(user.uid) && papelValido(reg.papel) && reg.ativo !== false) {
+        if (reg.papel === 'funcionario' && entrada.funcionarios) {
+            var fid = reg.funcionarioId || null;
+            var cad = null;
+            for (var fi = 0; fi < entrada.funcionarios.length; fi++) {
+                if (entrada.funcionarios[fi] && String(entrada.funcionarios[fi].id) === String(fid)) {
+                    cad = entrada.funcionarios[fi];
+                    break;
+                }
+            }
+            if (cad && cad.ativo === false) {
+                return { papel: null, funcionarioId: null, motivo: 'desativado' };
+            }
+        }
         return {
             papel: reg.papel,
             funcionarioId: reg.papel === 'funcionario' ? (reg.funcionarioId || null) : null,

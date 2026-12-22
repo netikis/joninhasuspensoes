@@ -1488,6 +1488,9 @@ async function salvarAtendimentoAtual() {
         return;
     }
     payload = preservarFinanceiroOs(payload, existente);
+    if (typeof sessaoEhFuncionario === 'function' && sessaoEhFuncionario() && typeof funcionarioPreservaRecebimento === 'function') {
+        payload = funcionarioPreservaRecebimento(payload, existente);
+    }
     if (existente) {
         if (existente.tokenAssinatura) payload.tokenAssinatura = existente.tokenAssinatura;
         if (existente.assinaturaCliente) {
@@ -1712,6 +1715,11 @@ function editarAtendimento(id, placaHint) {
 
 function excluirAtendimento(id) {
     var db0 = typeof carregarMain === 'function' ? carregarMain() : carregar();
+    var osPerm = (db0.atendimentos || []).find(function (a) { return a && String(a.id) === String(id); });
+    if (typeof sessaoEhFuncionario === 'function' && sessaoEhFuncionario() && typeof funcionarioPodeExcluirOs === 'function' && !funcionarioPodeExcluirOs(osPerm)) {
+        if (typeof toast === 'function') toast('Funcionário não exclui OS já recebida.');
+        return;
+    }
     var os0 = (db0.atendimentos || []).find(function (a) { return a && String(a.id) === String(id); });
     if (os0 && typeof documentoTemRecebimento === 'function' && documentoTemRecebimento(os0)) {
         if (!confirm('Esta OS já tem recebimento. Para excluir, o pagamento será estornado por completo.')) return;

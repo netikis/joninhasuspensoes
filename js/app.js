@@ -2254,6 +2254,7 @@ function renderCarrosEmAberto(db) {
 }
 
 function finalizarEMandarAoCaixa(id) {
+    if (typeof recusarAcaoFuncionario === 'function' && recusarAcaoFuncionario('Funcionário não recebe pagamento.')) return;
     var db = (typeof carregarMain === 'function') ? carregarMain() : carregar();
     var i = (db.atendimentos || []).findIndex(function (a) { return a && String(a.id) === String(id); });
     if (i < 0) { toast('OS não encontrada.'); return; }
@@ -4346,7 +4347,7 @@ function renderHistorico() {
         }
         return String(b.entrada || b.criadoEm || '').localeCompare(String(a.entrada || a.criadoEm || ''));
     });
-    var listaVendas = (db.orcamentos || []).filter(function (o) {
+    var listaVendas = (typeof sessaoEhFuncionario === 'function' && sessaoEhFuncionario()) ? [] : (db.orcamentos || []).filter(function (o) {
         if (!o) return false;
         if (!q) return true;
         return [o.clienteNome, o.placa, o.numero, o.carro, o.tipo, o.descricao, o.statusPagamento, 'venda', textoItensParaBusca(o.itens)]
@@ -4435,12 +4436,19 @@ function renderHistorico() {
         var jaPago = String(a.statusPagamento || '').toUpperCase() === 'PAGO';
         var stPg = String(a.statusPagamento || '').toUpperCase();
         var badgePago = htmlBadgePagamentoHist(a, true);
-        var btnReceber = jaPago
+        var ehFuncHist = typeof sessaoEhFuncionario === 'function' && sessaoEhFuncionario();
+        var btnReceber = ehFuncHist
+            ? ''
+            : (jaPago
             ? '<button type="button" class="btn btn-secondary" data-datas-os="' + a.id + '" title="Alterar data do pagamento / saída">📅 Datas</button>'
             : '<button type="button" class="btn btn-receber" data-rec="' + a.id + '">💰 Receber</button>' +
                 ((stPg !== 'PARCIAL' && stPg !== 'PENDENTE' && atendimentoEmAberto(a))
                     ? '<button type="button" class="btn btn-ok" data-fin-cx="' + a.id + '">Mandar ao caixa</button>'
-                    : '');
+                    : ''));
+        var osRecebidaHist = typeof osTemRecebimento === 'function' ? osTemRecebimento(a) : (jaPago || stPg === 'PARCIAL');
+        var btnExcluirOs = (ehFuncHist && osRecebidaHist)
+            ? ''
+            : '<button type="button" class="btn btn-danger" data-ex="' + a.id + '">Excluir</button>';
         var acoesOs = htmlEngrenagemAcoes(
             '<select class="status-at-select' + (ehAgendado ? ' status-agendado' : '') +
             '" data-st="' + a.id + '" title="Alterar status">' +
@@ -4456,7 +4464,7 @@ function renderHistorico() {
                 ? '<button type="button" class="btn btn-secondary" data-expf="' + a.id + '">Exportar fotos</button>'
                 : '') +
             '<button type="button" class="btn btn-secondary" data-ed="' + a.id + '">Editar</button>' +
-            '<button type="button" class="btn btn-danger" data-ex="' + a.id + '">Excluir</button>'
+            btnExcluirOs
         );
         var tr = document.createElement('tr');
         tr.className = (ehAgendado ? 'linha-agendada ' : '') + 'hist-linha-hold';
@@ -4976,6 +4984,7 @@ function atualizarTelasAposCaixaOs() {
 var datasOsIdAtual = null;
 
 function abrirModalDatasOs(atId) {
+    if (typeof recusarAcaoFuncionario === 'function' && recusarAcaoFuncionario('Funcionário não altera recebimento.')) return;
     var info = obterAtendimentoParaReceber(atId);
     if (!info || !info.a) {
         toast('OS não encontrada.');
@@ -5001,6 +5010,7 @@ function fecharModalDatasOs() {
 }
 
 function salvarDatasOs() {
+    if (typeof recusarAcaoFuncionario === 'function' && recusarAcaoFuncionario('Funcionário não altera recebimento.')) return;
     if (!datasOsIdAtual) return;
     var dPag = dataISODia(document.getElementById('datasOsPag').value);
     var dSai = dataISODia(document.getElementById('datasOsSaida').value);
@@ -5308,6 +5318,7 @@ function preencherFormaReceberOs(campoId) {
 }
 
 function abrirModalReceberOs(atendimentoId) {
+    if (typeof recusarAcaoFuncionario === 'function' && recusarAcaoFuncionario('Funcionário não recebe pagamento.')) return;
     var info = obterAtendimentoParaReceber(atendimentoId);
     if (!info || !info.a) {
         toast('OS não encontrada.');
@@ -5369,6 +5380,7 @@ function abrirModalReceberOs(atendimentoId) {
 }
 
 function confirmarRecebimentoOs() {
+    if (typeof recusarAcaoFuncionario === 'function' && recusarAcaoFuncionario('Funcionário não recebe pagamento.')) return;
     if (!receberOsIdAtual) return;
     var info = obterAtendimentoParaReceber(receberOsIdAtual);
     if (!info || !info.a) {
@@ -10050,6 +10062,7 @@ function imprimirRelatorioOficina() {
     var formLoginCfg = document.getElementById('formLoginFuncCfg');
     if (formLoginCfg) formLoginCfg.addEventListener('submit', async function (e) {
         e.preventDefault();
+        if (typeof recusarAcaoFuncionario === 'function' && recusarAcaoFuncionario('Funcionário não altera papel.')) return;
         var fid = document.getElementById('cfgLoginFuncId').value;
         var usuario = document.getElementById('cfgLoginUsuario').value;
         var senha = document.getElementById('cfgLoginSenha').value;

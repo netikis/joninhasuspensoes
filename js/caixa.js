@@ -187,6 +187,7 @@ function mesclarCaixaConfig(localCfg, nuvemCfg) {
 }
 
 function salvarCaixaConfigOficial(cfg) {
+    if (typeof recusarAcaoFuncionario === 'function' && recusarAcaoFuncionario('Funcionário não altera o caixa.')) return cfg;
     cfg = getCaixaConfig({ caixaConfig: cfg });
     cfg.atualizadoEm = new Date().toISOString();
     var db = carregarMain();
@@ -900,6 +901,7 @@ function estadoCaixaDoLancamento(idLanc) {
 }
 
 function excluirLancamentoCaixaBalcao(idLanc, atendimentoIdHint) {
+    if (typeof recusarAcaoFuncionario === 'function' && recusarAcaoFuncionario('Funcionário não estorna recebimento.')) return false;
     var idEx = String(idLanc || '').trim();
     var pack = estadoCaixaDoLancamento(idEx);
     if (!pack) {
@@ -989,6 +991,7 @@ function excluirLancamentoCaixaBalcao(idLanc, atendimentoIdHint) {
 }
 
 function cancelarOsRecebidaComEstorno(id, motivo) {
+    if (typeof recusarAcaoFuncionario === 'function' && recusarAcaoFuncionario('Funcionário não estorna recebimento.')) return false;
     var main = carregarMain();
     var os = (main.atendimentos || []).find(function (a) { return a && String(a.id) === String(id); });
     if (!os) {
@@ -1918,6 +1921,7 @@ document.getElementById('formPendente').addEventListener('submit', function (e) 
 });
 
 function receberPendente(id, destino) {
+    if (typeof recusarAcaoFuncionario === 'function' && recusarAcaoFuncionario('Funcionário não recebe pagamento.')) return;
     var db = carregar();
     var i = (db.pendentes || []).findIndex(function (p) { return p.id === id; });
     if (i < 0) return;
@@ -3986,6 +3990,7 @@ function textoCardsZerados(op) {
 
 /* opcoes = quais cards zerar; vindo do modal do Início já está confirmado */
 function fecharCaixaDoDia(opcoes) {
+    if (typeof recusarAcaoFuncionario === 'function' && recusarAcaoFuncionario('Funcionário não fecha o caixa.')) return false;
     var jaConfirmado = !!opcoes;
     var opZ = normalizarOpcoesZerar(opcoes);
     if (typeof sincronizarOficinaNoCaixaEmpresa === 'function') {
@@ -4159,6 +4164,7 @@ function aplicarZerarPaineisAte(db, fim, opcoes) {
 
 /* zerar: true = todos os cards · false = nenhum · objeto = só os marcados */
 function fecharCaixaPeriodo(ini, fim, zerar) {
+    if (typeof recusarAcaoFuncionario === 'function' && recusarAcaoFuncionario('Funcionário não fecha o caixa.')) return false;
     var opZ = zerar === true ? normalizarOpcoesZerar(null)
         : (zerar && typeof zerar === 'object' ? normalizarOpcoesZerar(zerar) : null);
     zerar = !!(opZ && algumCardParaZerar(opZ));

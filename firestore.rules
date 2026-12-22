@@ -65,8 +65,28 @@ service cloud.firestore {
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['clientes', 'atualizadoEm']));
     }
 
+    function camposRecebimentoOs() {
+      return ['valorRecebido', 'saldoAberto', 'statusPagamento', 'recebimentos', 'formaPagamento', 'canalRecebimento', 'recebidoEm', 'dataPagamento', 'pagoEm', 'ehBoleto', 'boletoDias', 'dataVencimento', 'enviadoAoCaixa'];
+    }
+
+    function osSemRecebimentoCriada() {
+      return (!('valorRecebido' in request.resource.data) || request.resource.data.valorRecebido == 0)
+        && (!('statusPagamento' in request.resource.data) || request.resource.data.statusPagamento == 'PENDENTE' || request.resource.data.statusPagamento == '')
+        && (!('recebimentos' in request.resource.data) || request.resource.data.recebimentos.size() == 0)
+        && (!('formaPagamento' in request.resource.data) || request.resource.data.formaPagamento == '')
+        && (!('enviadoAoCaixa' in request.resource.data) || request.resource.data.enviadoAoCaixa == false);
+    }
+
     match /joninha_suspensoes_atendimentos/{id} {
-      allow read, write: if equipe();
+      allow read: if equipe();
+      allow create: if admin() || (funcionario() && osSemRecebimentoCriada());
+      allow update: if admin()
+        || (funcionario()
+          && !request.resource.data.diff(resource.data).affectedKeys().hasAny(camposRecebimentoOs()));
+      allow delete: if admin()
+        || (funcionario()
+          && (!('valorRecebido' in resource.data) || resource.data.valorRecebido == 0)
+          && (!('statusPagamento' in resource.data) || (resource.data.statusPagamento != 'PAGO' && resource.data.statusPagamento != 'PARCIAL')));
     }
 
     match /joninha_suspensoes_midia/{id} {

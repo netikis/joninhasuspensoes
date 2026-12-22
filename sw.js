@@ -10,6 +10,7 @@ var ASSETS = [
   './js/storage.js',
   './js/ui.js',
   './js/login-regras.js',
+  './js/permissoes-regras.js',
   './js/assinatura-regras.js',
   './js/auth.js',
   './js/comissao-regras.js',

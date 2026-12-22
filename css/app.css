@@ -3865,11 +3865,14 @@
         .wa-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
         .wa-actions-os { margin-top: 12px; padding-top: 12px; border-top: 1px solid #d5deea; }
         .cards-oficina .card .k { font-size: 0.78rem; }
-        body.modo-funcionario .menu-grupo:not([data-grupo="oficina"]):not([data-grupo="comissoes"]) { display: none !important; }
-        body.modo-funcionario .menu-grupo[data-grupo="oficina"],
-        body.modo-funcionario .menu-grupo[data-grupo="comissoes"] { display: flex !important; flex-direction: column; }
-        body.modo-funcionario .menu-grupo[data-grupo="oficina"] > .submenu-lateral,
-        body.modo-funcionario .menu-grupo[data-grupo="comissoes"] > .submenu-lateral { display: flex !important; }
+        body.modo-funcionario .menu-grupo:not([data-grupo="oficina"]) { display: none !important; }
+        body.modo-funcionario .menu-grupo[data-grupo="oficina"] { display: flex !important; flex-direction: column; }
+        body.modo-funcionario .menu-grupo[data-grupo="oficina"] > .submenu-lateral { display: flex !important; }
+        body.modo-funcionario .nav-btn[data-panel="painelOrcamento"],
+        body.modo-funcionario .nav-btn[data-panel="painelProdutos"],
+        body.modo-funcionario .btn-receber,
+        body.modo-funcionario [data-fin-cx],
+        body.modo-funcionario [data-datas-os] { display: none !important; }
         #btnSairFuncPainel { display: none !important; }
         .sidebar-sair {
             margin-top: auto;

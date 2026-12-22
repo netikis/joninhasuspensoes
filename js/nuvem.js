@@ -481,6 +481,11 @@ async function enviarAtendimentoNuvem(atendimento) {
                 docOut.assinadoEm = ex.assinadoEm || docOut.assinadoEm || null;
             }
             if (ex.tokenAssinatura && !docOut.tokenAssinatura) docOut.tokenAssinatura = ex.tokenAssinatura;
+            if (typeof sessaoEhFuncionario === 'function' && sessaoEhFuncionario() && typeof copiarRecebimentoDaNuvem === 'function') {
+                docOut = copiarRecebimentoDaNuvem(docOut, ex);
+            }
+        } else if (typeof sessaoEhFuncionario === 'function' && sessaoEhFuncionario() && typeof osNasceSemRecebimento === 'function') {
+            docOut = osNasceSemRecebimento(docOut);
         }
     } catch (eEx) { /* segue */ }
     if (!docOut.assinaturaCliente && docOut.tokenAssinatura && typeof puxarAssinaturaNuvem === 'function') {

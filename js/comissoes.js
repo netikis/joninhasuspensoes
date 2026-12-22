@@ -211,6 +211,10 @@ function abrirEdicaoFuncionario(id) {
 
 function excluirFuncionarioPorId(id) {
     if (!id) return;
+    if (typeof sessaoEhFuncionario === 'function' && sessaoEhFuncionario()) {
+        toast('Funcionário não altera cadastro nem papel.');
+        return;
+    }
     if (!confirm('Excluir este funcionário? Histórico de pagamentos e vendas permanece.')) return;
     var idStr = String(id);
     comCanalInterno(function () {
@@ -501,6 +505,10 @@ document.getElementById('formFuncionario').addEventListener('submit', function (
     if (!nome) { toast('Informe o nome do funcionário.'); return; }
     if (!dataEntrada) { toast('Informe a data de entrada na empresa.'); return; }
     comCanalInterno(function () {
+        if (typeof sessaoEhFuncionario === 'function' && sessaoEhFuncionario()) {
+            toast('Funcionário não altera cadastro nem papel.');
+            return;
+        }
         var db = carregar();
         if (!db.funcionarios) db.funcionarios = [];
         var existe = db.funcionarios.some(function (f) {
@@ -552,6 +560,12 @@ document.getElementById('formFuncionario').addEventListener('submit', function (
             toast('Funcionário cadastrado — % por tipo e os dois R$ de amortecedor original salvos.');
         }
         salvar(db);
+        var salvo = editId
+            ? (db.funcionarios || []).find(function (f) { return f && String(f.id) === String(editId); })
+            : (db.funcionarios || [])[(db.funcionarios || []).length - 1];
+        if (salvo && salvo.authUid && typeof atualizarAtivoPapelFuncionario === 'function') {
+            atualizarAtivoPapelFuncionario(salvo, ativo).catch(function () { /* offline */ });
+        }
         limparFormFuncionario();
     });
     renderListaFuncionarios();
