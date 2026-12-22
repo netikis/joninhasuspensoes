@@ -192,7 +192,12 @@ await new Promise(function (resolve) {
         try { unsub(); } catch (e) { /* ok */ }
         if (user && !user.isAnonymous && user.email) {
             if (user.email) localStorage.setItem(LOGIN_EMAIL_KEY, user.email);
-            aplicarPapelDoUsuarioAuth(user).catch(function () { prepararTelaLogin(); });
+            aplicarPapelDoUsuarioAuth(user).then(function (papelIni) {
+                if (!papelIni || !papelIni.papel) {
+                    prepararTelaLogin();
+                    mostrarErroLogin('Acesso sem papel. Este login não tem registro de admin ou funcionário.');
+                }
+            }).catch(function () { prepararTelaLogin(); });
         } else if (!restaurarSessaoFuncionarioSalva()) {
             prepararTelaLogin();
         }
@@ -204,7 +209,12 @@ await new Promise(function (resolve) {
             try { unsub(); } catch (e) { /* ok */ }
             var atual = sessao.auth.currentUser;
             if (atual && !atual.isAnonymous && atual.email) {
-                aplicarPapelDoUsuarioAuth(atual).catch(function () { prepararTelaLogin(); });
+                aplicarPapelDoUsuarioAuth(atual).then(function (papelIni) {
+                    if (!papelIni || !papelIni.papel) {
+                        prepararTelaLogin();
+                        mostrarErroLogin('Acesso sem papel. Este login não tem registro de admin ou funcionário.');
+                    }
+                }).catch(function () { prepararTelaLogin(); });
             } else if (!restaurarSessaoFuncionarioSalva()) {
                 prepararTelaLogin();
             }
@@ -252,7 +262,7 @@ var user = await loginComFirebase(email, senha);
 if (user && user.email) localStorage.setItem(LOGIN_EMAIL_KEY, user.email);
 var papelLogin = await aplicarPapelDoUsuarioAuth(user);
 if (!papelLogin || !papelLogin.papel) {
-    mostrarErroLogin('Este acesso não tem papel vinculado. Peça ao admin para cadastrar o login.');
+    mostrarErroLogin('Acesso sem papel. Este login não tem registro de admin ou funcionário.');
     return;
 }
 toast('Login OK — ' + (user.email || 'conectado') + '.');

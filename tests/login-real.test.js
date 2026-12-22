@@ -43,6 +43,28 @@ var anon = lr.papelDaSessao({
 });
 assert.strictEqual(anon.papel, null, 'a) anônimo não vira admin');
 
+var desconhecido = lr.papelDaSessao({
+    authUser: { uid: 'uid-novo-desconhecido', email: 'desconhecido@joninha.test', isAnonymous: false },
+    registros: registros,
+    funcionarios: [],
+    sessaoNavegador: { papel: 'admin', local: '1' },
+    regrasAbertas: true
+});
+assert.strictEqual(desconhecido.papel, null, 'a) e-mail Firebase desconhecido sem registro é recusado');
+assert.notStrictEqual(desconhecido.papel, 'admin');
+assert.strictEqual(desconhecido.motivo, 'sem-registro');
+
+var adminInativo = lr.papelDaSessao({
+    authUser: { uid: 'uid-admin-off', email: 'off@joninha.test', isAnonymous: false },
+    registros: { 'uid-admin-off': { uid: 'uid-admin-off', papel: 'admin', ativo: false } },
+    regrasAbertas: true
+});
+assert.strictEqual(adminInativo.papel, null, 'admin inativo não entra');
+
+assert.strictEqual(lr.podeAbrirPainel(funcOk.papel, 'painelVeiculo'), true);
+assert.strictEqual(lr.podeAbrirPainel(funcOk.papel, 'painelCaixa'), false, 'c) funcionário só nos painéis de funcionário');
+assert.strictEqual(lr.podeAbrirPainel(adminOk.papel, 'painelCaixa'), true, 'b) uid com registro admin ativo entra como admin');
+
 /* b) funcionário sem permissão não alcança tela de admin */
 assert.strictEqual(lr.podeAbrirPainel('funcionario', 'painelVeiculo'), true);
 assert.strictEqual(lr.podeAbrirPainel('funcionario', 'painelHistorico'), true);

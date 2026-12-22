@@ -36,15 +36,7 @@ function papelDaSessao(entrada) {
             motivo: 'registro-uid'
         };
     }
-    if (entrada.regrasAbertas !== false && user.email && !reg) {
-        var funcs = entrada.funcionarios || [];
-        var ehFunc = funcs.some(function (f) {
-            return f && f.authUid && String(f.authUid) === String(user.uid);
-        });
-        if (!ehFunc) {
-            return { papel: 'admin', funcionarioId: null, motivo: 'transicao-admin' };
-        }
-    }
+    /* Admin só entra com registro ativo. E-mail sem registro não vira admin. */
     return { papel: null, funcionarioId: null, motivo: 'sem-registro' };
 }
 
