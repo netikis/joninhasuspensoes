@@ -28,6 +28,7 @@
     <link rel="apple-touch-icon" href="apple-touch-icon.png">
 
     <script src="firebase-config.js"></script>
+    <script src="js/assinatura-regras.js"></script>
     <script src="firebase-env.js" onerror="/* opcional */"></script>
     <style>
         :root {
@@ -388,6 +389,11 @@
                     atualizadoEm: (p && p.atualizadoEm) || new Date().toISOString()
                 };
                 if (!leve.assinaturaCliente) return false;
+                if (typeof escritaAssinaturaPermitida === 'function' && !escritaAssinaturaPermitida(leve).ok) return false;
+                if (typeof validarAcessoAssinatura === 'function') {
+                    var chk = validarAcessoAssinatura(p, token, null, Date.now());
+                    if (!chk.ok) return false;
+                }
                 await sess.fsMod.setDoc(sess.fsMod.doc(sess.dbFs, COL_ASSIN, token), leve, { merge: true });
                 /* Espelha na OS para a oficina ver no sync principal */
                 if (leve.atendimentoId) {
@@ -664,6 +670,13 @@
                 'Se assinou em outro aparelho, a oficina pode usar Importar assinatura.'
             );
             return;
+        }
+        if (typeof validarAcessoAssinatura === 'function') {
+            var acessoAssin = validarAcessoAssinatura(pack, token, null, Date.now());
+            if (!acessoAssin.ok) {
+                erro(acessoAssin.erro || 'Link de assinatura recusado.');
+                return;
+            }
         }
 
         document.getElementById('areaDoc').style.display = '';

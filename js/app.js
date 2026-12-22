@@ -3937,12 +3937,15 @@ async function prepararPackLinkAssinatura(id, opts) {
     var pack = {
         token: a.tokenAssinatura,
         atendimentoId: a.id,
+        documentoId: a.id,
+        expiraEm: prev.expiraEm || null,
         documento: documentoAssinatura(db, a, !!comFotos, vis),
         criadoEm: prev.criadoEm || new Date().toISOString(),
         atualizadoEm: new Date().toISOString(),
         assinaturaCliente: prev.assinaturaCliente || a.assinaturaCliente || null,
         assinadoEm: prev.assinadoEm || a.assinadoEm || null
     };
+    if (typeof marcarPrazoAssinatura === 'function') marcarPrazoAssinatura(pack);
     mapa[a.tokenAssinatura] = pack;
     salvarAssinaturas(mapa);
 
@@ -4096,6 +4099,8 @@ async function abrirLinkAssinaturaVenda(id) {
     var pack = {
         token: o.tokenAssinatura,
         vendaId: o.id,
+        documentoId: o.id,
+        expiraEm: prev.expiraEm || null,
         atendimentoId: null,
         documento: documentoAssinaturaVenda(db, o, vis),
         criadoEm: prev.criadoEm || new Date().toISOString(),
@@ -4103,6 +4108,7 @@ async function abrirLinkAssinaturaVenda(id) {
         assinaturaCliente: prev.assinaturaCliente || o.assinaturaCliente || null,
         assinadoEm: prev.assinadoEm || o.assinadoEm || null
     };
+    if (typeof marcarPrazoAssinatura === 'function') marcarPrazoAssinatura(pack);
     mapa[o.tokenAssinatura] = pack;
     salvarAssinaturas(mapa);
 
@@ -9928,7 +9934,18 @@ function imprimirRelatorioOficina() {
             }
             btnLF.disabled = true;
             btnLF.textContent = 'Verificando…';
+            if (String(user || '').indexOf('@') >= 0 && typeof entrarFuncionarioComAuth === 'function') {
+                var authOk = null;
+                try { authOk = await entrarFuncionarioComAuth(String(user).trim(), senha); } catch (eAuthF) { authOk = null; }
+                if (authOk) {
+                    mostrarErroLogin('');
+                    toast('Olá!');
+                    return;
+                }
+            }
             var f = await autenticarFuncionarioLogin(user, senha);
+            if (f && typeof funcionarioMigrado === 'function' && funcionarioMigrado(f)) f = null;
+            if (f && typeof podeEntrarCaminhoAtual === 'function' && !podeEntrarCaminhoAtual(f, true)) f = null;
             if (!f) {
                 mostrarErroLogin('Buscando login na nuvem…');
                 var pull = null;
@@ -9968,6 +9985,20 @@ function imprimirRelatorioOficina() {
             btnLF.textContent = 'Entrar no painel';
         }
     });
+    var btnEsqueci = document.getElementById('btnEsqueciSenhaFunc');
+    if (btnEsqueci) btnEsqueci.addEventListener('click', async function () {
+        var emailReset = String((document.getElementById('loginFuncUser') || {}).value || '').trim();
+        if (emailReset.indexOf('@') < 0) {
+            mostrarErroLogin('Informe o e-mail do login novo para redefinir a senha.');
+            return;
+        }
+        try {
+            await enviarRedefinicaoSenhaFunc(emailReset);
+            mostrarErroLogin('Se o e-mail existir, o Firebase envia o link de redefinição.');
+        } catch (errR) {
+            mostrarErroLogin((errR && errR.message) || 'Não foi possível pedir a redefinição.');
+        }
+    });
     var btnPuxarLF = document.getElementById('btnPuxarLoginFuncNuvem');
     if (btnPuxarLF) btnPuxarLF.addEventListener('click', async function () {
         btnPuxarLF.disabled = true;
@@ -10002,9 +10033,29 @@ function imprimirRelatorioOficina() {
         var fid = document.getElementById('cfgLoginFuncId').value;
         var usuario = document.getElementById('cfgLoginUsuario').value;
         var senha = document.getElementById('cfgLoginSenha').value;
+        var emailNovo = (document.getElementById('cfgLoginEmail') && document.getElementById('cfgLoginEmail').value) || '';
         if (!fid) { toast('Selecione o funcionário.'); return; }
+        if (emailNovo) {
+            if (!normalizarSenhaFunc(senha)) { toast('Informe a senha do login novo.'); return; }
+            var listaN = listarFuncionariosInterno();
+            var funcN = listaN.find(function (x) { return x && String(x.id) === String(fid); });
+            if (!funcN) { toast('Funcionário não encontrado. Cadastre em FUNCIONÁRIO.'); return; }
+            try {
+                var cadN = await cadastrarAcessoFuncionarioNovo(funcN, emailNovo, senha);
+                if (!cadN || !cadN.ok) { toast((cadN && cadN.erro) || 'Falha ao criar o login novo.'); return; }
+                toast('Login novo criado. A senha não foi gravada no sistema.');
+                document.getElementById('cfgLoginSenha').value = '';
+                if (document.getElementById('cfgLoginEmail')) document.getElementById('cfgLoginEmail').value = '';
+                renderLoginsFuncCfg();
+                var stM = document.getElementById('statusMigracaoLogin');
+                if (stM && typeof textoMigracaoLogin === 'function') stM.textContent = textoMigracaoLogin();
+            } catch (errCad) {
+                toast('Não criou o login novo: ' + ((errCad && errCad.message) || 'erro'));
+            }
+            return;
+        }
         if (!normalizarLoginFunc(usuario) || !normalizarSenhaFunc(senha)) {
-            toast('Informe login e senha.');
+            toast('Informe login e senha, ou o e-mail do login novo.');
             return;
         }
         var lista = listarFuncionariosInterno();

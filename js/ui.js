@@ -138,11 +138,14 @@ function abrirPainel(id, btn, opcoes) {
     var estadoAntes = (!opcoes.skipNav && typeof window._navGetEstado === 'function')
         ? window._navGetEstado()
         : null;
-    if (sessaoFuncionarioId) {
-        if (id !== 'painelVeiculo' && id !== 'painelHistorico') {
+    var papelAtual = typeof papelSessaoAtual === 'function' ? papelSessaoAtual() : (sessaoFuncionarioId ? 'funcionario' : null);
+    if (papelAtual === 'funcionario' || sessaoFuncionarioId) {
+        if (typeof podeAbrirPainel === 'function' ? !podeAbrirPainel('funcionario', id) : (id !== 'painelVeiculo' && id !== 'painelHistorico')) {
             id = 'painelVeiculo';
             btn = document.querySelector('.menu-grupo[data-grupo="oficina"] .nav-btn[data-panel="painelVeiculo"]') || btn;
         }
+    } else if (papelAtual && papelAtual !== 'admin') {
+        return;
     }
     var canalAntes = canalVendas;
     if (btn && btn.getAttribute('data-canal')) {

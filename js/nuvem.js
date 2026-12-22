@@ -288,6 +288,9 @@ function packAssinaturaLeveParaNuvem(pack) {
         }
         out.documento = doc;
     }
+    if (pack.vendaId) out.vendaId = pack.vendaId;
+    if (pack.documentoId) out.documentoId = pack.documentoId;
+    if (pack.expiraEm) out.expiraEm = pack.expiraEm;
     if (!out.assinaturaCliente) delete out.assinaturaCliente;
     if (!out.assinadoEm) delete out.assinadoEm;
     return out;

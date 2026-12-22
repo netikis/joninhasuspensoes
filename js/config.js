@@ -97,6 +97,7 @@ var DOC_LOGINS_FUNC_NUVEM = 'acessos';
 var SENHA_FUNC_SALT = 'joninha_suspensoes_v1_salt';
 var ASSIN_KEY = 'joninha_suspensoes_assinaturas';
 var COL_ASSINATURAS_NUVEM = 'joninha_assinaturas';
+var COL_PAPEIS_NUVEM = 'joninha_papeis';
 var atendimentoNotaAtual = null;
 var canalVendas = 'normal'; /* normal | interno */
 

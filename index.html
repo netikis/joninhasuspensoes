@@ -67,6 +67,7 @@
                 <div class="row" style="margin-top:14px;flex-direction:column;gap:8px">
                     <button type="button" class="btn btn-ok" id="btnLoginFunc" style="width:100%">Entrar no painel</button>
                     <button type="button" class="btn btn-secondary" id="btnPuxarLoginFuncNuvem" style="width:100%">Atualizar logins da nuvem</button>
+                    <button type="button" class="btn btn-secondary" id="btnEsqueciSenhaFunc" style="width:100%">Esqueci a senha</button>
                 </div>
             </div>
             <p class="erro-login" id="loginErro"></p>
@@ -1774,7 +1775,8 @@
         <section id="painelConfigLoginFunc" class="panel">
             <div class="box">
                 <h2>Acesso do funcionário ao painel</h2>
-                <p class="hint">1) Salve login/senha abaixo. 2) Clique em <strong>Enviar logins ao celular</strong> (obrigatório). 3) No celular: aba Funcionário → <strong>Atualizar logins da nuvem</strong> → entrar com o mesmo login/senha.</p>
+                <p class="hint">Login novo usa e-mail e senha do Firebase. A senha não fica gravada no sistema. Quem ainda não migrou continua no login atual.</p>
+                <p class="hint" id="statusMigracaoLogin"></p>
                 <form id="formLoginFuncCfg">
                     <div class="row">
                         <div class="col" style="flex:1.4">
@@ -1785,7 +1787,11 @@
                         </div>
                         <div class="col">
                             <label>Login (usuário)</label>
-                            <input id="cfgLoginUsuario" required autocomplete="off" placeholder="Ex: joao">
+                            <input id="cfgLoginUsuario" autocomplete="off" placeholder="Ex: joao">
+                        </div>
+                        <div class="col">
+                            <label>E-mail do login novo</label>
+                            <input id="cfgLoginEmail" type="email" autocomplete="off" placeholder="funcionario@email.com">
                         </div>
                         <div class="col">
                             <label>Senha</label>
@@ -2289,6 +2295,8 @@
     <script src="js/config.js?v=132"></script>
     <script src="js/storage.js?v=132"></script>
     <script src="js/ui.js?v=132"></script>
+    <script src="js/login-regras.js?v=132"></script>
+    <script src="js/assinatura-regras.js?v=132"></script>
     <script src="js/auth.js?v=132"></script>
     <script src="js/comissao-regras.js?v=132"></script>
     <script src="js/estoque-regras.js?v=132"></script>

@@ -4,6 +4,11 @@
 /* ---------- Login local (sem Firebase / Vercel / GitHub) ---------- */
 var SENHA_LOCAL_KEY = 'joninha_suspensoes_senha_local';
 var SESS_LOCAL_KEY = 'joninha_suspensoes_sessao_ok';
+var sessaoPapelAtual = null;
+
+function papelSessaoAtual() {
+    return sessaoPapelAtual;
+}
 
 function liberarApp(opts) {
     opts = opts || {};
@@ -21,6 +26,7 @@ var errEl = document.getElementById('loginErro');
 if (errEl) errEl.style.display = 'none';
 
 if (sessaoFuncionarioId) {
+    sessaoPapelAtual = 'funcionario';
     localStorage.setItem(SESS_LOCAL_KEY, 'func:' + sessaoFuncionarioId);
     aplicarModoFuncionario(sessaoFuncionarioId);
     atualizarStatusNuvemUI();
@@ -38,6 +44,7 @@ if (sessaoFuncionarioId) {
     return;
 }
 
+sessaoPapelAtual = 'admin';
 localStorage.setItem(SESS_LOCAL_KEY, '1');
 aplicarModoFuncionario(null);
 atualizarStatusNuvemUI();
@@ -61,6 +68,7 @@ function bloquearApp() {
     document.getElementById('telaLogin').classList.remove('oculto');
     localStorage.removeItem(SESS_LOCAL_KEY);
     sessaoFuncionarioId = null;
+    sessaoPapelAtual = null;
     aplicarModoFuncionario(null);
     prepararTelaLogin();
     preencherSelectLoginFunc();
@@ -166,7 +174,7 @@ async function iniciarLoginApp() {
 
     var cfg = carregarConfigNuvem();
     if (!cfg || !cfg.apiKey || !cfg.projectId) {
-if (localStorage.getItem(SESS_LOCAL_KEY) === '1') {
+if (localStorage.getItem(SESS_LOCAL_KEY) === '1' && localStorage.getItem(SENHA_LOCAL_KEY)) {
     liberarApp();
     return;
 }
@@ -182,9 +190,9 @@ await new Promise(function (resolve) {
         if (done) return;
         done = true;
         try { unsub(); } catch (e) { /* ok */ }
-        if (user) {
+        if (user && !user.isAnonymous && user.email) {
             if (user.email) localStorage.setItem(LOGIN_EMAIL_KEY, user.email);
-            liberarApp();
+            aplicarPapelDoUsuarioAuth(user).catch(function () { prepararTelaLogin(); });
         } else if (!restaurarSessaoFuncionarioSalva()) {
             prepararTelaLogin();
         }
@@ -194,8 +202,9 @@ await new Promise(function (resolve) {
         if (!done) {
             done = true;
             try { unsub(); } catch (e) { /* ok */ }
-            if (sessao.auth.currentUser) {
-                liberarApp();
+            var atual = sessao.auth.currentUser;
+            if (atual && !atual.isAnonymous && atual.email) {
+                aplicarPapelDoUsuarioAuth(atual).catch(function () { prepararTelaLogin(); });
             } else if (!restaurarSessaoFuncionarioSalva()) {
                 prepararTelaLogin();
             }
@@ -241,8 +250,11 @@ return;
     try {
 var user = await loginComFirebase(email, senha);
 if (user && user.email) localStorage.setItem(LOGIN_EMAIL_KEY, user.email);
-sessaoFuncionarioId = null;
-liberarApp();
+var papelLogin = await aplicarPapelDoUsuarioAuth(user);
+if (!papelLogin || !papelLogin.papel) {
+    mostrarErroLogin('Este acesso não tem papel vinculado. Peça ao admin para cadastrar o login.');
+    return;
+}
 toast('Login OK — ' + (user.email || 'conectado') + '.');
     } catch (err) {
 document.getElementById('loginHint').textContent = 'Use o e-mail e a senha do Firebase Authentication.';
@@ -575,8 +587,8 @@ async function salvarCredencialLoginFunc(funcionario, usuario, senha) {
     if (i < 0) return false;
     var h = await hashSenhaFunc(u, s);
     lista[i].loginUsuario = u;
-    lista[i].loginSenha = s;
     lista[i].loginSenhaHash = h;
+    /* senha antiga permanece; cadastro novo não grava texto puro */
     lista[i].atualizadoEm = new Date().toISOString();
     salvarFuncionariosInterno(lista);
     sincronizarMapaLoginsFuncLimpo();
@@ -631,6 +643,8 @@ function renderLoginsFuncCfg() {
     var tb = document.getElementById('tabelaLoginsFunc');
     var vaz = document.getElementById('listaLoginsFuncVazia');
     if (!sel || !tb) return;
+    var stMig = document.getElementById('statusMigracaoLogin');
+    if (stMig && typeof textoMigracaoLogin === 'function') stMig.textContent = textoMigracaoLogin();
     var funcs = listarFuncionariosInterno().filter(function (f) { return f.ativo !== false; })
 .sort(function (a, b) { return String(a.nome || '').localeCompare(String(b.nome || ''), 'pt-BR'); });
     var cur = sel.value;
@@ -768,6 +782,137 @@ if (sub) sub.textContent = 'Ordem de Serviço e Histórico';
     } else {
 document.body.classList.remove('modo-funcionario');
     }
+}
+
+async function buscarRegistroPapel(uid) {
+    if (!uid) return null;
+    try {
+        var sessao = await initFirebaseApp();
+        var snap = await sessao.fsMod.getDoc(sessao.fsMod.doc(sessao.dbFs, COL_PAPEIS_NUVEM, String(uid)));
+        if (snap.exists()) return snap.data() || null;
+    } catch (e) { /* regras abertas: segue transição */ }
+    return null;
+}
+
+async function aplicarPapelDoUsuarioAuth(user) {
+    var reg = user && user.uid ? await buscarRegistroPapel(user.uid) : null;
+    var registros = {};
+    if (reg && user) registros[user.uid] = Object.assign({ uid: user.uid }, reg);
+    var decisao = typeof papelDaSessao === 'function'
+        ? papelDaSessao({
+            authUser: user,
+            registros: registros,
+            funcionarios: listarFuncionariosInterno(),
+            sessaoNavegador: {
+                local: localStorage.getItem(SESS_LOCAL_KEY),
+                papel: localStorage.getItem('joninha_papel_forjado')
+            },
+            regrasAbertas: true
+        })
+        : { papel: null };
+    if (decisao.papel === 'funcionario' && decisao.funcionarioId) {
+        liberarApp({ funcionarioId: decisao.funcionarioId });
+        return decisao;
+    }
+    if (decisao.papel === 'admin') {
+        sessaoFuncionarioId = null;
+        liberarApp();
+        return decisao;
+    }
+    return decisao;
+}
+
+async function criarUsuarioAuthSecundario(email, senha) {
+    var cfg = carregarConfigNuvem();
+    if (!cfg || !cfg.apiKey || !cfg.projectId) throw new Error('Nuvem sem configuração Firebase.');
+    var sessao = await initFirebaseApp();
+    var appMod = (await import('https://www.gstatic.com/firebasejs/10.8.1/firebase-app.js'));
+    var nome = 'joninha-cadastro-func';
+    var app2;
+    try { app2 = appMod.getApp(nome); }
+    catch (e) {
+        app2 = appMod.initializeApp({
+            apiKey: cfg.apiKey,
+            authDomain: cfg.authDomain || (cfg.projectId + '.firebaseapp.com'),
+            projectId: cfg.projectId,
+            appId: cfg.appId || ''
+        }, nome);
+    }
+    var auth2 = sessao.authMod.getAuth(app2);
+    var cred;
+    try {
+        cred = await sessao.authMod.createUserWithEmailAndPassword(auth2, email, senha);
+    } catch (err) {
+        if (String(err && err.code || '').indexOf('email-already-in-use') >= 0) {
+            cred = await sessao.authMod.signInWithEmailAndPassword(auth2, email, senha);
+        } else {
+            throw err;
+        }
+    }
+    var uid = cred.user.uid;
+    try { await sessao.authMod.signOut(auth2); } catch (eS) { /* ok */ }
+    return { uid: uid, email: email };
+}
+
+async function gravarRegistroPapel(registro) {
+    var sessao = await initFirebaseApp();
+    await sessao.fsMod.setDoc(
+        sessao.fsMod.doc(sessao.dbFs, COL_PAPEIS_NUVEM, String(registro.uid)),
+        registro
+    );
+}
+
+async function cadastrarAcessoFuncionarioNovo(funcionario, email, senha, deps) {
+    deps = deps || {};
+    var mail = String(email || '').trim().toLowerCase();
+    if (!funcionario || !funcionario.id || !mail || !senha) return { ok: false, erro: 'Informe e-mail e senha.' };
+    var criado = deps.criarUsuario
+        ? await deps.criarUsuario(mail, senha)
+        : await criarUsuarioAuthSecundario(mail, senha);
+    var registro = registroAcessoSemSenha({
+        uid: criado.uid,
+        funcionarioId: funcionario.id,
+        email: mail,
+        migradoEm: new Date().toISOString()
+    });
+    if (deps.gravarRegistro) await deps.gravarRegistro(registro);
+    else await gravarRegistroPapel(registro);
+    var lista = deps.lista || listarFuncionariosInterno();
+    var i = lista.findIndex(function (x) { return x && String(x.id) === String(funcionario.id); });
+    if (i >= 0) {
+        lista[i].loginEmail = mail;
+        lista[i].authUid = criado.uid;
+        lista[i].loginMigrado = true;
+        lista[i].atualizadoEm = new Date().toISOString();
+        if (!deps.lista) salvarFuncionariosInterno(lista);
+    }
+    return { ok: true, registro: registro, funcionario: i >= 0 ? lista[i] : funcionario };
+}
+
+async function enviarRedefinicaoSenhaFunc(email) {
+    var mail = String(email || '').trim();
+    if (!mail) return { ok: false, erro: 'Informe o e-mail do funcionário.' };
+    var sessao = await initFirebaseApp();
+    await sessao.authMod.sendPasswordResetEmail(sessao.auth, mail);
+    return { ok: true };
+}
+
+async function entrarFuncionarioComAuth(email, senha) {
+    var user = await loginComFirebase(email, senha);
+    var decisao = await aplicarPapelDoUsuarioAuth(user);
+    if (!decisao || decisao.papel !== 'funcionario') {
+        try { await logoutFirebase(); } catch (e) { /* ok */ }
+        return null;
+    }
+    return decisao;
+}
+
+function textoMigracaoLogin() {
+    if (typeof mapaMigracaoLogin !== 'function') return '';
+    var mapa = mapaMigracaoLogin(listarFuncionariosInterno());
+    var nomesOk = mapa.migrados.map(function (x) { return x.nome || x.email; }).join(', ') || 'ninguém';
+    var nomesFalta = mapa.faltam.map(function (x) { return x.nome || x.id; }).join(', ') || 'ninguém';
+    return 'Já migraram: ' + nomesOk + '. Ainda faltam: ' + nomesFalta + '. Quem falta continua no login atual.';
 }
 
 /* listeners Joninha extras */
