@@ -121,7 +121,55 @@ async function garantirSessaoNuvemQualquer() {
 }
 
 var _syncDeNovo = false;
+var SYNC_TRAVA_KEY = 'joninha_suspensoes_sync_trava';
+var SYNC_PENDENTE_KEY = 'joninha_suspensoes_sync_pendente';
+var _syncAbaId = 'aba-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8);
+var _syncFalhasSeguidas = 0;
+
+function marcarSyncPendente() {
+    try { localStorage.setItem(SYNC_PENDENTE_KEY, '1'); } catch (e) { /* ok */ }
+}
+
+function syncPendenteLocal() {
+    try { return localStorage.getItem(SYNC_PENDENTE_KEY) === '1'; } catch (e) { return false; }
+}
+
+function limparSyncPendente() {
+    try { localStorage.removeItem(SYNC_PENDENTE_KEY); } catch (e) { /* ok */ }
+}
+
+function lerTravaSync() {
+    try { return JSON.parse(localStorage.getItem(SYNC_TRAVA_KEY) || 'null'); } catch (e) { return null; }
+}
+
+function pegarTravaSync() {
+    var agora = Date.now();
+    var trava = lerTravaSync();
+    if (typeof travaSyncLivre === 'function' && !travaSyncLivre(trava, _syncAbaId, agora)) return false;
+    try {
+        localStorage.setItem(SYNC_TRAVA_KEY, JSON.stringify({
+            abaId: _syncAbaId,
+            expiraEm: agora + (typeof SYNC_TRAVA_MS !== 'undefined' ? SYNC_TRAVA_MS : 120000)
+        }));
+    } catch (e) { return true; }
+    var conf = lerTravaSync();
+    return !conf || String(conf.abaId) === String(_syncAbaId);
+}
+
+function soltarTravaSync() {
+    var trava = lerTravaSync();
+    if (trava && String(trava.abaId) === String(_syncAbaId)) {
+        try { localStorage.removeItem(SYNC_TRAVA_KEY); } catch (e) { /* ok */ }
+    }
+}
+
+function ultimoSyncOkMs() {
+    if (_syncUltimaOkEm) return _syncUltimaOkEm;
+    try { return Number(localStorage.getItem(SYNC_ULTIMA_KEY) || 0); } catch (e) { return 0; }
+}
+
 function agendarSyncAutomatico(motivo) {
+    if (motivo === 'salvar') marcarSyncPendente();
     if (syncTravado()) {
         if (motivo === 'salvar') _syncDeNovo = true;
         return;
@@ -130,6 +178,17 @@ function agendarSyncAutomatico(motivo) {
     if (!cfg || !cfg.apiKey || !cfg.projectId) return;
     /* Ao salvar, agenda mesmo com aba em segundo plano (envia o que acabou de mudar) */
     if (motivo !== 'salvar' && document.hidden) return;
+    if (motivo !== 'salvar' && typeof deveSyncAutomatico === 'function') {
+        var pausaAte = 0;
+        try { pausaAte = Number(localStorage.getItem(NUVEM_PAUSA_KEY) || 0); } catch (eP) { /* ok */ }
+        if (!deveSyncAutomatico({
+            motivo: motivo || 'intervalo',
+            visivel: !document.hidden,
+            pendenteLocal: syncPendenteLocal(),
+            ultimoOk: ultimoSyncOkMs(),
+            pausaAte: pausaAte
+        }, Date.now())) return;
+    }
     clearTimeout(_syncDebounceTimer);
     _syncDebounceTimer = setTimeout(function () {
         if (syncTravado()) {
@@ -144,16 +203,21 @@ function agendarSyncAutomatico(motivo) {
 async function dispararSyncConformeSessao(opts) {
     opts = opts || {};
     if (opts.silencioso && nuvemEmPausa()) return;
-    var okAuth = usuarioNuvemLogado() || await garantirSessaoNuvemQualquer();
-    if (!okAuth) return;
-    if (sessaoFuncionarioId && usuarioNuvemEhAnonimo()) {
-        return sincronizarOficinaNuvem(opts);
+    if (!opts.travaJaPega && !pegarTravaSync()) return;
+    try {
+        var okAuth = usuarioNuvemLogado() || await garantirSessaoNuvemQualquer();
+        if (!okAuth) return;
+        if (sessaoFuncionarioId && usuarioNuvemEhAnonimo()) {
+            return await sincronizarOficinaNuvem(opts);
+        }
+        if (sessaoFuncionarioId) {
+            /* Funcionário com sessão Admin já logada: sync oficina (não mexe caixa no push cego) */
+            return await sincronizarOficinaNuvem(opts);
+        }
+        return await sincronizarTodosNuvem(opts);
+    } finally {
+        if (!opts.travaJaPega) soltarTravaSync();
     }
-    if (sessaoFuncionarioId) {
-        /* Funcionário com sessão Admin já logada: sync oficina (não mexe caixa no push cego) */
-        return sincronizarOficinaNuvem(opts);
-    }
-    return sincronizarTodosNuvem(opts);
 }
 
 function iniciarSyncAutomatico() {
@@ -161,7 +225,7 @@ function iniciarSyncAutomatico() {
     /* A cada 60s, se a aba estiver aberta */
     _syncIntervalId = setInterval(function () {
         if (document.hidden) return;
-        dispararSyncConformeSessao({ silencioso: true, motivo: 'intervalo' }).catch(function () { /* offline */ });
+        agendarSyncAutomatico(syncPendenteLocal() ? 'salvar' : 'intervalo');
     }, 60000);
 
     if (_syncListenersLigados) return;
@@ -340,6 +404,7 @@ function gravarNaNuvem(promessa, ms) {
         Promise.resolve(promessa).then(function (v) {
             if (timer) clearTimeout(timer);
             limparPausaNuvem();
+            _syncFalhasSeguidas = 0;
             return v;
         }),
         new Promise(function (_, rej) {
@@ -350,7 +415,10 @@ function gravarNaNuvem(promessa, ms) {
             }, ms || 45000);
         })
     ]).catch(function (err) {
-        if (erroEhCotaNuvem(err)) marcarPausaNuvem(60 * 60000);
+        if (erroEhCotaNuvem(err) || (err && err.code === 'sem-resposta')) {
+            _syncFalhasSeguidas++;
+            marcarPausaNuvem(typeof pausaCrescenteMs === 'function' ? pausaCrescenteMs(_syncFalhasSeguidas) : 15 * 60000);
+        }
         throw err;
     });
 }
@@ -446,14 +514,16 @@ async function enviarAtendimentoNuvem(atendimento) {
 }
 
 async function hidratarFotosDaNuvem(atendimento) {
+    if (typeof preencherFotosDoCache === 'function') {
+        try { preencherFotosDoCache({ atendimentos: [atendimento] }); } catch (eCache) { /* ok */ }
+    }
     var sessao = await obterSessaonuvem();
     var fsMod = sessao.fsMod;
     var dbFs = sessao.dbFs;
     var fotos = atendimento.fotos || [];
     for (var i = 0; i < fotos.length; i++) {
         var f = fotos[i];
-        if (f.data || f.url) continue;
-        if (!f.id) continue;
+        if (typeof fotoPrecisaBaixar === 'function' ? !fotoPrecisaBaixar(f) : (f.data || f.url || !f.id)) continue;
         try {
             var snap = await fsMod.getDoc(fsMod.doc(dbFs, 'joninha_suspensoes_midia', atendimento.id + '_' + f.id));
             if (snap.exists()) {
@@ -480,15 +550,15 @@ async function baixarAtendimentosNuvem(localLista, opts) {
         marca = localStorage.getItem(OS_MARCA_KEY) || '';
         fullEm = Number(localStorage.getItem(OS_FULL_KEY) || 0);
     } catch (eM) { /* ok */ }
-    var completo = !!opts.completo || !marca || (Date.now() - fullEm > 30 * 60000);
+    var completo = typeof precisaDownloadCompletoOs === 'function'
+        ? precisaDownloadCompletoOs(marca, fullEm, opts, Date.now())
+        : (!!opts.completo || !marca || (Date.now() - fullEm > 24 * 60 * 60000));
     var col = fsMod.collection(dbFs, 'joninha_suspensoes_atendimentos');
     var snap;
     if (completo) {
         snap = await fsMod.getDocs(col);
     } else {
-        /* margem de 15 min para relógio de aparelho um pouco atrasado */
-        var desde = new Date(new Date(marca).getTime() - 15 * 60000).toISOString();
-        snap = await fsMod.getDocs(fsMod.query(col, fsMod.where('atualizadoEm', '>', desde)));
+        snap = await fsMod.getDocs(fsMod.query(col, fsMod.where('atualizadoEm', '>', marca)));
     }
     var lista = [];
     var maior = marca;
@@ -498,24 +568,16 @@ async function baixarAtendimentosNuvem(localLista, opts) {
         if (a.atualizadoEm && String(a.atualizadoEm) > maior) maior = String(a.atualizadoEm);
         lista.push(a);
     });
-    try {
-        if (maior) localStorage.setItem(OS_MARCA_KEY, maior);
-        if (completo) localStorage.setItem(OS_FULL_KEY, String(Date.now()));
-    } catch (eS) { /* ok */ }
-    /* Só baixa a foto que este aparelho ainda não tem */
-    var fotosLocais = {};
-    (localLista || []).forEach(function (a) {
-        (a && a.fotos || []).forEach(function (f) {
-            if (f && f.id && (f.data || f.url)) fotosLocais[a.id + '_' + f.id] = true;
-        });
-    });
-    for (var i = 0; i < lista.length; i++) {
-        var faltaFoto = (lista[i].fotos || []).some(function (f) {
-            return f && f.id && !f.data && !f.url && !fotosLocais[lista[i].id + '_' + f.id];
-        });
-        if (faltaFoto) await hidratarFotosDaNuvem(lista[i]);
-    }
+    lista.maiorMarca = maior;
+    lista.downloadCompleto = completo;
     return lista;
+}
+
+function gravarMarcaOsDepoisDeMesclar(lista) {
+    try {
+        if (lista && lista.maiorMarca) localStorage.setItem(OS_MARCA_KEY, lista.maiorMarca);
+        if (lista && lista.downloadCompleto) localStorage.setItem(OS_FULL_KEY, String(Date.now()));
+    } catch (eS) { /* ok */ }
 }
 
 var CAMPOS_FORA_DA_DIGITAL = { syncNuvemEm: 1, atualizadoEm: 1, digitalNuvem: 1, fotos: 1 };
@@ -1047,9 +1109,10 @@ async function sincronizarOficinaNuvem(opts) {
             }
         } catch (eBase) { /* offline parcial */ }
 
-        var nuvemLista = await baixarAtendimentosNuvem(db.atendimentos, { completo: !silencioso });
+        var nuvemLista = await baixarAtendimentosNuvem(db.atendimentos, { completo: !silencioso, manual: !silencioso });
         var exAt = garantirExcluidos(db).atendimentos;
         db.atendimentos = mesclarAtendimentosComExcluidos(db.atendimentos, nuvemLista, exAt);
+        gravarMarcaOsDepoisDeMesclar(nuvemLista);
 
         var envio = await enviarAtendimentosAlterados(db);
         ok = envio.ok;
@@ -1076,11 +1139,7 @@ async function sincronizarOficinaNuvem(opts) {
         _syncUltimaOkEm = Date.now();
         try { localStorage.setItem(SYNC_ULTIMA_KEY, String(_syncUltimaOkEm)); } catch (eUlt) { /* ok */ }
 
-        try {
-            if (typeof sincronizarAssinaturasDaNuvem === 'function') {
-                await sincronizarAssinaturasDaNuvem();
-            }
-        } catch (eAss) { /* ok */ }
+        limparSyncPendente();
 
         if (envio.semResposta) {
             toast('Nuvem NÃO está gravando: ' + MSG_NUVEM_SEM_RESPOSTA + '. Tudo continua salvo neste aparelho e sobe sozinho quando a nuvem voltar.', 9000);
@@ -1193,9 +1252,10 @@ async function sincronizarTodosNuvem(opts) {
         /* 2) Baixa e mescla OS + fotos (respeitando exclusões) */
         _syncProgresso = 'baixando OS…';
         atualizarStatusNuvemUI();
-        var nuvemLista = await baixarAtendimentosNuvem(db.atendimentos, { completo: !silencioso });
+        var nuvemLista = await baixarAtendimentosNuvem(db.atendimentos, { completo: !silencioso, manual: !silencioso });
         var exAt = garantirExcluidos(db).atendimentos;
         db.atendimentos = mesclarAtendimentosComExcluidos(db.atendimentos, nuvemLista, exAt);
+        gravarMarcaOsDepoisDeMesclar(nuvemLista);
 
         /* 2b) Apaga na nuvem OS que foram excluídas */
         try {
@@ -1233,11 +1293,7 @@ async function sincronizarTodosNuvem(opts) {
         _syncUltimaOkEm = Date.now();
         try { localStorage.setItem(SYNC_ULTIMA_KEY, String(_syncUltimaOkEm)); } catch (eUlt) { /* ok */ }
 
-        try {
-            if (typeof sincronizarAssinaturasDaNuvem === 'function') {
-                await sincronizarAssinaturasDaNuvem();
-            }
-        } catch (eAss2) { /* ok */ }
+        limparSyncPendente();
 
         if (envio.semResposta) {
             toast('Nuvem NÃO está gravando: ' + MSG_NUVEM_SEM_RESPOSTA + '. Tudo continua salvo neste aparelho e sobe sozinho quando a nuvem voltar.', 9000);

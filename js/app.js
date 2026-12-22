@@ -3705,6 +3705,9 @@ async function abrirNota(id) {
     var a = (db.atendimentos || []).find(function (x) { return x && String(x.id) === String(id); });
     if (!a && typeof acharAtendimentoPorId === 'function') a = acharAtendimentoPorId(id);
     if (!a) { toast('Atendimento não encontrado.'); return; }
+    if (typeof garantirFotosCarregadas === 'function') {
+        try { a = await garantirFotosCarregadas(a) || a; } catch (eFotoNota) { /* ok */ }
+    }
 
     if (!a.assinaturaCliente) {
         toast('Buscando assinatura na nuvem…');
@@ -6074,27 +6077,48 @@ window.addEventListener('storage', function (e) {
         if (sincronizarAssinaturasNoDb()) renderHistorico();
     }
 });
+var _assinConsultaNota = { id: null, tentativas: 0, ultima: 0, proxima: 0 };
 setInterval(function () {
-    var histAtivo = document.getElementById('painelHistorico') &&
-        document.getElementById('painelHistorico').classList.contains('active');
     var notaAberta = document.getElementById('modalNota') &&
         document.getElementById('modalNota').classList.contains('aberto');
-    if (!histAtivo && !notaAberta) return;
-    var faltavaAssinatura = !!(atendimentoNotaAtual && atendimentoNotaAtual.id &&
-        atendimentoNotaAtual.tokenAssinatura && !atendimentoNotaAtual.assinaturaCliente);
+    if (!notaAberta || !atendimentoNotaAtual || !atendimentoNotaAtual.id) {
+        _assinConsultaNota = { id: null, tentativas: 0, ultima: 0, proxima: 0 };
+        return;
+    }
+    if (String(_assinConsultaNota.id) !== String(atendimentoNotaAtual.id)) {
+        _assinConsultaNota = { id: atendimentoNotaAtual.id, tentativas: 0, ultima: 0, proxima: 0 };
+    }
+    var faltavaAssinatura = !!(atendimentoNotaAtual.tokenAssinatura && !atendimentoNotaAtual.assinaturaCliente);
+    if (!faltavaAssinatura) return;
+    var agoraAss = Date.now();
+    if (typeof deveConsultarAssinatura === 'function' && !deveConsultarAssinatura({
+        notaAberta: true,
+        historicoSozinho: false,
+        token: atendimentoNotaAtual.tokenAssinatura,
+        assinada: false,
+        tentativas: _assinConsultaNota.tentativas,
+        ultimaConsulta: _assinConsultaNota.ultima,
+        proximaEm: _assinConsultaNota.proxima
+    }, agoraAss)) return;
+    _assinConsultaNota.ultima = agoraAss;
     var localOk = sincronizarAssinaturasNoDb();
-    sincronizarAssinaturasDaNuvem().then(function (nuvOk) {
-        if (!(localOk || nuvOk)) return;
-        if (histAtivo) renderHistorico();
-        if (notaAberta && faltavaAssinatura && atendimentoNotaAtual && atendimentoNotaAtual.id) {
-            var aNovo = (carregar().atendimentos || []).find(function (x) {
-                return x && String(x.id) === String(atendimentoNotaAtual.id);
-            });
-            if (aNovo && aNovo.assinaturaCliente) abrirNota(aNovo.id);
+    sincronizarAssinaturasDaNuvem({
+        token: atendimentoNotaAtual.tokenAssinatura,
+        atendimentoId: atendimentoNotaAtual.id
+    }).then(function (nuvOk) {
+        if (!nuvOk) {
+            _assinConsultaNota.tentativas++;
+            if (typeof proximaConsultaAssinatura === 'function') {
+                _assinConsultaNota.proxima = proximaConsultaAssinatura(_assinConsultaNota.tentativas, Date.now());
+            }
+            return;
         }
-    }).catch(function () {
-        if (localOk && histAtivo) renderHistorico();
-    });
+        if (!(localOk || nuvOk)) return;
+        var aNovo = (carregar().atendimentos || []).find(function (x) {
+            return x && String(x.id) === String(atendimentoNotaAtual.id);
+        });
+        if (aNovo && aNovo.assinaturaCliente) abrirNota(aNovo.id);
+    }).catch(function () { /* ok */ });
 }, 4000);
 
 /* ---------- Produtos (+ leitor de código de barras) ---------- */
