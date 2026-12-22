@@ -1884,6 +1884,13 @@ function atualizarKPIs(db) {
         setTxt('kpiInicioGanho', moeda(ganhoNosso));
         setTxt('kpiInicioCusto', moeda(custoPecas));
     }
+    if (typeof pintarResumoDescontoMes === 'function') {
+        pintarResumoDescontoMes(db, { inicio: iniMesKpi, fim: hojeKpi }, {
+            bruto: 'kpiInicioBrutoMes',
+            desconto: 'kpiInicioDescontoMes',
+            liquido: 'kpiInicioLiquidoMes'
+        });
+    }
     var abertos = listarCarrosEmAberto(db);
     setTxt('kpiCarrosAberto', abertos.length);
     if (typeof renderCarrosEmAberto === 'function') renderCarrosEmAberto(db);
@@ -4328,10 +4335,35 @@ function htmlItensQueBatemBusca(itens, q) {
     return '<div class="hist-item-busca">' + esc(txt) + '</div>';
 }
 
+function periodoMesCorrenteDesconto() {
+    var hoje = (typeof hojeISO === 'function') ? hojeISO() : new Date().toISOString().slice(0, 10);
+    return { inicio: hoje.slice(0, 7) + '-01', fim: hoje };
+}
+
+function pintarResumoDescontoMes(db, periodo, ids) {
+    if (typeof resumoDescontoPeriodo !== 'function' || !ids) return null;
+    var r = resumoDescontoPeriodo(db || {}, periodo || periodoMesCorrenteDesconto());
+    var setTxt = function (id, val) {
+        var el = document.getElementById(id);
+        if (el) el.textContent = val;
+    };
+    setTxt(ids.bruto, moeda(r.bruto));
+    setTxt(ids.desconto, moeda(r.desconto));
+    setTxt(ids.liquido, moeda(r.liquido));
+    return r;
+}
+
 function renderHistorico() {
     ligarCliquesEngrenagemGlobal();
     sincronizarAssinaturasNoDb();
     var db = carregar();
+    if (typeof pintarResumoDescontoMes === 'function') {
+        pintarResumoDescontoMes(typeof carregarMain === 'function' ? carregarMain() : db, periodoMesCorrenteDesconto(), {
+            bruto: 'kpiHistBrutoMes',
+            desconto: 'kpiHistDescontoMes',
+            liquido: 'kpiHistLiquidoMes'
+        });
+    }
     var q = (document.getElementById('buscaAtend').value || '').toLowerCase().trim();
     var listaOs = db.atendimentos.slice().filter(function (a) {
         if (!q) return true;
@@ -4568,6 +4600,7 @@ function renderHistorico() {
 }
 
 function valorDescontoRealizado(bruto, doc) {
+    if (typeof valorDescontoDocumento === 'function') return valorDescontoDocumento(bruto, doc);
     var descR = Number(doc && doc.descontoReais) || 0;
     var descP = Number(doc && doc.descontoPerc) || 0;
     var descPercValor = Number(doc && doc.descontoPercValor) || 0;
@@ -4610,57 +4643,56 @@ function montarResumoGeralHistorico() {
     var listas = window._histListasAtuais || { os: [], vendas: [] };
     var os = listas.os || [];
     var docs = listas.vendas || [];
-    var pecasOs = 0, maoOs = 0, ganhoOs = 0, descOs = 0, totOs = 0, qOs = os.length;
-    var pecasVd = 0, maoVd = 0, ganhoVd = 0, descVd = 0, totVd = 0, qVd = 0, totOrc = 0, qOrc = 0;
+    var pecasOs = 0, maoOs = 0, ganhoOs = 0, qOs = os.length;
+    var pecasVd = 0, maoVd = 0, ganhoVd = 0, qVd = 0, totOrc = 0, qOrc = 0;
     var pago = 0, aberto = 0;
     os.forEach(function (a) {
         var t = totaisOsParaResumo(a);
         pecasOs += Number(t.pecas) || 0;
         maoOs += Number(t.mao) || 0;
         ganhoOs += Number(t.ganhoPecas) || 0;
-        descOs += Number(t.desconto) || 0;
-        var tot = Number(t.bruto) || 0;
-        totOs += tot;
         if (String(a.statusPagamento || '').toUpperCase() === 'PAGO') pago += Number(t.total) || 0;
         else aberto += Number(t.total) || 0;
     });
     docs.forEach(function (o) {
         var t = totaisVendaParaResumo(o);
-        var tot = Number(t.bruto) || 0;
         var tipo = String(o.tipo || 'VENDA').toUpperCase();
         if (tipo === 'ORCAMENTO') {
             qOrc += 1;
-            totOrc += tot;
+            totOrc += Number(t.bruto) || 0;
         } else {
             qVd += 1;
             pecasVd += Number(t.pecas) || 0;
             maoVd += Number(t.mao) || 0;
             ganhoVd += Number(t.ganhoPecas) || 0;
-            descVd += Number(t.desconto) || 0;
-            totVd += tot;
         }
         if (String(o.statusPagamento || '').toUpperCase() === 'PAGO') pago += Number(t.total) || 0;
         else aberto += Number(t.total) || 0;
     });
+    var dbMes = (typeof carregarMain === 'function') ? carregarMain() : ((typeof carregar === 'function') ? carregar() : {});
+    var mes = (typeof resumoDescontoPeriodo === 'function')
+        ? resumoDescontoPeriodo(dbMes, periodoMesCorrenteDesconto())
+        : { bruto: 0, desconto: 0, liquido: 0 };
     return {
         busca: listas.busca || '',
         qOs: qOs,
         pecasOs: pecasOs,
         maoOs: maoOs,
-        totOs: totOs,
+        totOs: mes.liquido,
         qVd: qVd,
         pecasVd: pecasVd,
         maoVd: maoVd,
-        totVd: totVd,
+        totVd: mes.liquido,
         qOrc: qOrc,
         totOrc: totOrc,
         pecas: pecasOs + pecasVd,
         mao: maoOs + maoVd,
         ganhoPecas: ganhoOs + ganhoVd,
-        desconto: descOs + descVd,
-        bruto: pecasOs + pecasVd + maoOs + maoVd,
-        vendas: totVd,
-        geral: totOs + totVd + totOrc,
+        desconto: mes.desconto,
+        bruto: mes.bruto,
+        liquido: mes.liquido,
+        vendas: mes.liquido,
+        geral: mes.liquido,
         pago: pago,
         aberto: aberto
     };
@@ -4695,6 +4727,7 @@ function htmlKpisResumoHist(t) {
         '<tr><td>Mão de obra (bruta)</td><td>' + moeda(t.mao) + '</td></tr>' +
         '<tr class="destaque"><td>Valor total (peças + mão de obra)</td><td>' + moeda(t.bruto) + '</td></tr>' +
         '<tr class="desc"><td>Desconto realizado</td><td>' + descTxt + '</td></tr>' +
+        '<tr class="destaque"><td>Líquido (bruto − desconto)</td><td>' + moeda(t.liquido != null ? t.liquido : Math.max(0, (Number(t.bruto) || 0) - (Number(t.desconto) || 0))) + '</td></tr>' +
         '</tbody></table>';
 }
 
@@ -4705,6 +4738,7 @@ function htmlResumoGeralHistorico(r) {
         mao: r.mao,
         bruto: r.bruto,
         desconto: r.desconto,
+        liquido: r.liquido,
         descP: 0
     });
 }
@@ -4766,8 +4800,8 @@ function abrirResumoGeralHistorico() {
     if (tit) tit.textContent = '📊 Resumo da lista';
     if (hint) {
         hint.textContent = r.busca
-            ? 'Lista filtrada por “' + r.busca + '”.'
-            : 'Soma dos documentos visíveis. Para uma OS, segure a linha 2 segundos.';
+            ? 'Lista filtrada por “' + r.busca + '”. Bruto, desconto e líquido são do mês, iguais ao painel e ao relatório.'
+            : 'Bruto, desconto e líquido deste mês, iguais ao painel e ao relatório. Para uma OS, segure a linha 2 segundos.';
     }
     corpo.innerHTML = htmlResumoGeralHistorico(r);
     modal.classList.add('aberto');
@@ -9765,6 +9799,13 @@ function renderRelatorioOficina() {
     setG('rofGerPendQtd', g.qtdPend + ' em aberto no período');
     setG('rofGerGanho', moeda(g.ganho));
     setG('rofGerCusto', moeda(g.custo));
+    if (typeof pintarResumoDescontoMes === 'function') {
+        pintarResumoDescontoMes((typeof carregarMain === 'function') ? carregarMain() : {}, per, {
+            bruto: 'rofGerBrutoMes',
+            desconto: 'rofGerDescontoMes',
+            liquido: 'rofGerLiquidoMes'
+        });
+    }
     document.getElementById('rofPecasBruto').textContent = moeda(r.pecas);
     document.getElementById('rofPecasLucro').textContent = moeda(r.ganho);
     document.getElementById('rofMaoBruta').textContent = moeda(r.mao);

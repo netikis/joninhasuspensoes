@@ -31,9 +31,9 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="css/app.css?v=133">
-    <link rel="stylesheet" href="css/tema-m3.css?v=133">
-    <link rel="stylesheet" href="css/telas.css?v=133">
+    <link rel="stylesheet" href="css/app.css?v=134">
+    <link rel="stylesheet" href="css/tema-m3.css?v=134">
+    <link rel="stylesheet" href="css/telas.css?v=134">
 </head>
 <body class="aguardando-login">
     <div class="tela-login" id="telaLogin">
@@ -231,6 +231,23 @@
                 <button type="button" class="btn btn-danger" id="btnInicioSangria">💸 Sangria do caixa</button>
                 <button type="button" class="btn btn-ok" id="btnInicioFecharCaixa">🔒 Fechar caixa e zerar</button>
                 <button type="button" class="btn btn-secondary" id="btnInicioFecharPeriodo">📅 Fechar por período</button>
+            </div>
+            <div class="cards" id="cardsDescontoMesInicio">
+                <div class="card">
+                    <div class="k">Bruto vendido</div>
+                    <div class="v" id="kpiInicioBrutoMes">R$ 0</div>
+                    <div class="card-sub">Deste mês, na proporção do recebido</div>
+                </div>
+                <div class="card">
+                    <div class="k">Desconto do mês</div>
+                    <div class="v" id="kpiInicioDescontoMes">R$ 0</div>
+                    <div class="card-sub">Sai da soma · não é saída de caixa</div>
+                </div>
+                <div class="card">
+                    <div class="k">Líquido do mês</div>
+                    <div class="v" id="kpiInicioLiquidoMes">R$ 0</div>
+                    <div class="card-sub">Bruto menos desconto · esperado em caixa</div>
+                </div>
             </div>
             <div class="cards" id="cardsGanhoDespesaInicio">
                 <button type="button" class="card card-atalho card-ent" data-goto="painelRelatorioOficina" title="Ganho da casa: mão de obra + lucro em peças (OS e venda juntas)">
@@ -598,6 +615,23 @@
             <div class="box">
                 <h2>Histórico da oficina (OS + vendas)</h2>
                 <p class="hint" style="margin:0 0 10px">Aqui entram a ordem de serviço <strong>e</strong> a venda do balcão — é a mesma oficina. Busque por cliente, placa, nº da venda ou pelo produto (ex.: bolsa). Aparece o nome do cliente e, embaixo, a peça que bateu.</p>
+                <div class="cards" id="cardsDescontoMesHistorico">
+                    <div class="card">
+                        <div class="k">Bruto vendido</div>
+                        <div class="v" id="kpiHistBrutoMes">R$ 0</div>
+                        <div class="card-sub">Deste mês, na proporção do recebido</div>
+                    </div>
+                    <div class="card">
+                        <div class="k">Desconto do mês</div>
+                        <div class="v" id="kpiHistDescontoMes">R$ 0</div>
+                        <div class="card-sub">Sai da soma · não é saída de caixa</div>
+                    </div>
+                    <div class="card">
+                        <div class="k">Líquido do mês</div>
+                        <div class="v" id="kpiHistLiquidoMes">R$ 0</div>
+                        <div class="card-sub">Bruto menos desconto · esperado em caixa</div>
+                    </div>
+                </div>
                 <div class="toolbar">
                     <input type="search" id="buscaAtend" class="search" placeholder="Buscar cliente, placa, carro, produto ou nº da venda...">
                 </div>
@@ -1416,6 +1450,9 @@
                     <div class="card" style="background:#e67e22"><div class="k">Contas a receber</div><div class="v" id="rofGerPend">R$ 0</div><div class="card-sub" id="rofGerPendQtd"></div></div>
                     <div class="card" style="background:#2980b9"><div class="k">Ganho nosso</div><div class="v" id="rofGerGanho">R$ 0</div><div class="card-sub">Ganho em peças + mão de obra</div></div>
                     <div class="card" style="background:#8e44ad"><div class="k">Despesa (custo peças)</div><div class="v" id="rofGerCusto">R$ 0</div></div>
+                    <div class="card" style="background:#1f4e79"><div class="k">Bruto vendido</div><div class="v" id="rofGerBrutoMes">R$ 0</div><div class="card-sub">Na proporção do recebido</div></div>
+                    <div class="card" style="background:#7c4a03"><div class="k">Desconto do período</div><div class="v" id="rofGerDescontoMes">R$ 0</div><div class="card-sub">Sai da soma · não é saída de caixa</div></div>
+                    <div class="card" style="background:#0f766e"><div class="k">Líquido</div><div class="v" id="rofGerLiquidoMes">R$ 0</div><div class="card-sub">Bruto menos desconto · esperado em caixa</div></div>
                 </div>
             </div>
             <div class="box" id="rofConteudo">
@@ -2292,27 +2329,28 @@
     <div id="barraCompletarTexto" class="barra-completar" hidden></div>
 
     <!-- Lógica: config → storage → ui → auth → os → nuvem → caixa → comissoes → app -->
-    <script src="js/config.js?v=133"></script>
-    <script src="js/storage.js?v=133"></script>
-    <script src="js/ui.js?v=133"></script>
-    <script src="js/login-regras.js?v=133"></script>
-    <script src="js/permissoes-regras.js?v=133"></script>
-    <script src="js/assinatura-regras.js?v=133"></script>
-    <script src="js/auth.js?v=133"></script>
-    <script src="js/comissao-regras.js?v=133"></script>
-    <script src="js/estoque-regras.js?v=133"></script>
-    <script src="js/os.js?v=133"></script>
-    <script src="js/cota-regras.js?v=133"></script>
-    <script src="js/nuvem.js?v=133"></script>
-    <script src="js/caixa-sync.js?v=133"></script>
-    <script src="js/caixa-estorno.js?v=133"></script>
-    <script src="js/caixa-totais.js?v=133"></script>
-    <script src="js/caixa.js?v=133"></script>
-    <script src="js/comissoes.js?v=133"></script>
-    <script src="js/app.js?v=133"></script>
-    <script src="js/func-ponto.js?v=133"></script>
-    <script src="js/perfil-cliente.js?v=133"></script>
-    <script src="js/navegacao.js?v=133"></script>
+    <script src="js/config.js?v=134"></script>
+    <script src="js/storage.js?v=134"></script>
+    <script src="js/ui.js?v=134"></script>
+    <script src="js/login-regras.js?v=134"></script>
+    <script src="js/permissoes-regras.js?v=134"></script>
+    <script src="js/assinatura-regras.js?v=134"></script>
+    <script src="js/auth.js?v=134"></script>
+    <script src="js/comissao-regras.js?v=134"></script>
+    <script src="js/estoque-regras.js?v=134"></script>
+    <script src="js/os.js?v=134"></script>
+    <script src="js/cota-regras.js?v=134"></script>
+    <script src="js/nuvem.js?v=134"></script>
+    <script src="js/caixa-sync.js?v=134"></script>
+    <script src="js/caixa-estorno.js?v=134"></script>
+    <script src="js/caixa-totais.js?v=134"></script>
+    <script src="js/desconto-mes.js?v=134"></script>
+    <script src="js/caixa.js?v=134"></script>
+    <script src="js/comissoes.js?v=134"></script>
+    <script src="js/app.js?v=134"></script>
+    <script src="js/func-ponto.js?v=134"></script>
+    <script src="js/perfil-cliente.js?v=134"></script>
+    <script src="js/navegacao.js?v=134"></script>
 </body>
 </html>
 
