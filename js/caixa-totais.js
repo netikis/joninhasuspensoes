@@ -302,6 +302,77 @@ function somarContaCaixa(db, lista, conta, op) {
     };
 }
 
+function dataBrCurtaCaixa(ymd) {
+    var d = cxTotDataISO(ymd);
+    if (!d) return '';
+    return d.slice(8, 10) + '/' + d.slice(5, 7);
+}
+
+function fechamentosDoMesCaixa(db, ym) {
+    var mes = String(ym || '').slice(0, 7);
+    var lista = [];
+    (db && db.fechamentosCaixa || []).forEach(function (f) {
+        if (!f) return;
+        var p = periodoFechamentoDe(f);
+        var data = (p && (p.fim || p.inicio)) || cxTotDataISO(f.data) || cxTotDataISO(f.criadoEm);
+        if (data && data.slice(0, 7) === mes) lista.push(f);
+        else if (p && p.inicio && p.inicio.slice(0, 7) === mes) lista.push(f);
+    });
+    return lista;
+}
+
+function ultimoFechamentoDoMesCaixa(db, ym) {
+    var lista = fechamentosDoMesCaixa(db, ym);
+    if (!lista.length) return null;
+    lista.sort(function (a, b) {
+        return String(a.criadoEm || a.data || '').localeCompare(String(b.criadoEm || b.data || ''));
+    });
+    return lista[lista.length - 1];
+}
+
+function totaisAlinhadosCaixa(db, hoje) {
+    db = db || {};
+    var dia = cxTotDataISO(hoje) || '';
+    if (!dia) {
+        dia = (typeof hojeISO === 'function') ? hojeISO() : new Date().toISOString().slice(0, 10);
+    }
+    var ym = dia.slice(0, 7);
+    var inicio = ym + '-01';
+    var mes = totaisCaixaUnico(db, { modo: 'periodo', inicio: inicio, fim: dia, incluirAbertura: false });
+    var aberto = totaisCaixaUnico(db, { modo: 'aberto', incluirAbertura: true });
+    var fech = ultimoFechamentoDoMesCaixa(db, ym);
+    var temFechamentoMes = !!fech;
+    var dataFech = '';
+    if (fech) {
+        var p = periodoFechamentoDe(fech);
+        dataFech = dataBrCurtaCaixa((p && (p.fim || p.inicio)) || fech.data || fech.criadoEm);
+    }
+    var mesIgualAberto = !temFechamentoMes
+        && mes.entradas === aberto.entradas
+        && mes.saidas === aberto.saidas
+        && mes.balcao.entradas === aberto.balcao.entradas
+        && mes.banco.entradas === aberto.banco.entradas
+        && mes.balcao.saidas === aberto.balcao.saidas
+        && mes.banco.saidas === aberto.banco.saidas;
+    return {
+        hoje: dia,
+        inicioMes: inicio,
+        ym: ym,
+        temFechamentoMes: temFechamentoMes,
+        mesIgualAberto: mesIgualAberto,
+        dataFechamento: dataFech,
+        rotuloMes: 'Mês atual (' + dataBrCurtaCaixa(inicio) + ' até hoje)',
+        rotuloAberto: temFechamentoMes
+            ? ('Período aberto (desde o fechamento de ' + dataFech + ')')
+            : (mesIgualAberto
+                ? ('Período aberto (igual ao mês atual · ' + dataBrCurtaCaixa(inicio) + ' até hoje)')
+                : 'Período aberto (desde o último fechamento)'),
+        mes: mes,
+        aberto: aberto,
+        abertoExibir: aberto
+    };
+}
+
 function totaisCaixaUnico(db, op) {
     db = db || {};
     op = op || {};
@@ -483,6 +554,8 @@ function totalContasReceber(db) {
 if (typeof module !== 'undefined' && module.exports) {
     module.exports = {
         totaisCaixaUnico: totaisCaixaUnico,
+        totaisAlinhadosCaixa: totaisAlinhadosCaixa,
+        fechamentosDoMesCaixa: fechamentosDoMesCaixa,
         totalContasReceber: totalContasReceber,
         validarFechamentoPeriodo: validarFechamentoPeriodo,
         registrarFechamentoCaixa: registrarFechamentoCaixa,

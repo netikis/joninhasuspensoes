@@ -31,9 +31,9 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="css/app.css?v=135">
-    <link rel="stylesheet" href="css/tema-m3.css?v=135">
-    <link rel="stylesheet" href="css/telas.css?v=135">
+    <link rel="stylesheet" href="css/app.css?v=136">
+    <link rel="stylesheet" href="css/tema-m3.css?v=136">
+    <link rel="stylesheet" href="css/telas.css?v=136">
 </head>
 <body class="aguardando-login">
     <div class="tela-login" id="telaLogin">
@@ -206,14 +206,14 @@
             </div>
             <div class="cards">
                 <button type="button" class="card card-atalho card-ent" data-relatorio-servicos="entradas" title="Ver relatório dos serviços e vendas">
-                    <div class="k">Entradas</div>
+                    <div class="k" id="kpiInicioEntradasRotulo">Entradas do mês</div>
                     <div class="v" id="kpiInicioEntradas">R$ 0</div>
-                    <div class="card-sub">Deste mês (dia 01 até hoje)</div>
+                    <div class="card-sub" id="kpiInicioEntradasSub">01 até hoje</div>
                 </button>
                 <button type="button" class="card card-atalho card-sai" data-atalho-pasta="saidas" title="Abrir pasta de saídas">
-                    <div class="k">Saídas</div>
+                    <div class="k" id="kpiInicioSaidasRotulo">Saídas do mês</div>
                     <div class="v" id="kpiInicioSaidas">R$ 0</div>
-                    <div class="card-sub">Despesas deste mês · clique para ver</div>
+                    <div class="card-sub" id="kpiInicioSaidasSub">01 até hoje · clique para ver</div>
                 </button>
                 <button type="button" class="card card-atalho card-pen" data-atalho-pasta="pendentes" title="Abrir pasta de contas a receber">
                     <div class="k">Contas a receber</div>
@@ -223,11 +223,11 @@
                 <button type="button" class="card card-atalho" data-goto="painelCaixa" title="Abrir caixa / balcão">
                     <div class="k">Saldo em caixa</div>
                     <div class="v" id="kpiCaixa">R$ 0</div>
-                    <div class="card-sub">Balcão + banco</div>
+                    <div class="card-sub">Saldo real · balcão + banco</div>
                 </button>
             </div>
             <div class="inicio-fech-bar">
-                <p class="hint" id="kpiInicioDesde">Entradas e saídas: dia 01 deste mês até hoje. Saldo em caixa: dinheiro real.</p>
+                <p class="hint" id="kpiInicioDesde">Entradas do mês — 01 até hoje. Saídas do mês — 01 até hoje. Saldo em caixa: saldo real.</p>
                 <button type="button" class="btn btn-danger" id="btnInicioSangria">💸 Sangria do caixa</button>
                 <button type="button" class="btn btn-ok" id="btnInicioFecharCaixa">🔒 Fechar caixa e zerar</button>
                 <button type="button" class="btn btn-secondary" id="btnInicioFecharPeriodo">📅 Fechar por período</button>
@@ -995,18 +995,36 @@
                 <button type="button" class="card card-atalho" style="background:#27ae60" data-cx-atalho="entradas" title="Abrir pasta de entradas">
                     <div class="k">Entradas (pagas)</div>
                     <div class="v" id="cxEntradas">R$ 0</div>
-                    <div class="card-sub">OS + venda da oficina</div>
+                    <div class="card-sub" id="cxEntradasSub">Período aberto</div>
                 </button>
                 <button type="button" class="card card-atalho" style="background:#e74c3c" data-cx-atalho="saidas" title="Abrir pasta de saídas">
                     <div class="k">Saídas (despesas)</div>
                     <div class="v" id="cxSaidas">R$ 0</div>
-                    <div class="card-sub">Clique para entrar na pasta</div>
+                    <div class="card-sub" id="cxSaidasSub">Período aberto</div>
                 </button>
                 <button type="button" class="card card-atalho" style="background:#2980b9" data-cx-atalho="balanco" title="Ver resumo do dia">
                     <div class="k">Balanço do dia</div>
                     <div class="v" id="cxSaldo">R$ 0</div>
-                    <div class="card-sub">Clique para ver o resumo</div>
+                    <div class="card-sub" id="cxSaldoSub">Saldo real · período aberto</div>
                 </button>
+            </div>
+            <div class="box totais-alinhados" id="cxTotaisAlinhados">
+                <h2>Totais do balcão</h2>
+                <p class="hint">O mês soma o dia 01 até hoje, igual ao painel. O período aberto é só o que ainda não entrou em fechamento. Fechar caixa continua igual.</p>
+                <div class="cards">
+                    <div class="card" style="background:#1f4e79">
+                        <div class="k" id="cxMesRotulo">Mês atual (01 até hoje)</div>
+                        <div class="card-sub">Entradas</div>
+                        <div class="v" id="cxMesEntradas">R$ 0</div>
+                        <div class="card-sub">Saídas <strong id="cxMesSaidas">R$ 0</strong> · Saldo do mês <strong id="cxMesSaldo">R$ 0</strong></div>
+                    </div>
+                    <div class="card" style="background:#0f766e">
+                        <div class="k" id="cxAbertoRotulo">Período aberto</div>
+                        <div class="card-sub">Entradas</div>
+                        <div class="v" id="cxAbertoEntradas">R$ 0</div>
+                        <div class="card-sub">Saídas <strong id="cxAbertoSaidas">R$ 0</strong> · Saldo real <strong id="cxAbertoSaldo">R$ 0</strong></div>
+                    </div>
+                </div>
             </div>
             <div class="cards cards-oficina" style="margin-bottom:14px" id="cxCardsOficina">
                 <button type="button" class="card card-atalho" style="background:#34495e" data-cx-atalho="oficina-pecas" title="Abrir relatório de peças">
@@ -1107,18 +1125,36 @@
                 <button type="button" class="card card-atalho" style="background:#27ae60" data-cx-atalho="entradas" data-cx-origem="banco" title="Abrir pasta de entradas do banco">
                     <div class="k">Entradas (recebimentos)</div>
                     <div class="v" id="bkEntradas">R$ 0</div>
-                    <div class="card-sub">Clique para entrar na pasta</div>
+                    <div class="card-sub" id="bkEntradasSub">Período aberto</div>
                 </button>
                 <button type="button" class="card card-atalho" style="background:#e74c3c" data-cx-atalho="saidas" data-cx-origem="banco" title="Abrir pasta de saídas do banco">
                     <div class="k">Saídas (pagamentos)</div>
                     <div class="v" id="bkSaidas">R$ 0</div>
-                    <div class="card-sub">Clique para entrar na pasta</div>
+                    <div class="card-sub" id="bkSaidasSub">Período aberto</div>
                 </button>
                 <button type="button" class="card card-atalho" style="background:#2980b9" data-cx-atalho="saldo" data-cx-origem="banco" title="Ver movimentações do banco">
                     <div class="k">Saldo atual banco</div>
                     <div class="v" id="bkSaldo">R$ 0</div>
-                    <div class="card-sub">Clique para ver o detalhe</div>
+                    <div class="card-sub" id="bkSaldoSub">Saldo real · período aberto</div>
                 </button>
+            </div>
+            <div class="box totais-alinhados" id="bkTotaisAlinhados">
+                <h2>Totais do banco</h2>
+                <p class="hint">O mês soma o dia 01 até hoje, igual ao painel. O período aberto é só o que ainda não entrou em fechamento. Fechar caixa continua igual.</p>
+                <div class="cards">
+                    <div class="card" style="background:#1f4e79">
+                        <div class="k" id="bkMesRotulo">Mês atual (01 até hoje)</div>
+                        <div class="card-sub">Entradas</div>
+                        <div class="v" id="bkMesEntradas">R$ 0</div>
+                        <div class="card-sub">Saídas <strong id="bkMesSaidas">R$ 0</strong> · Saldo do mês <strong id="bkMesSaldo">R$ 0</strong></div>
+                    </div>
+                    <div class="card" style="background:#0f766e">
+                        <div class="k" id="bkAbertoRotulo">Período aberto</div>
+                        <div class="card-sub">Entradas</div>
+                        <div class="v" id="bkAbertoEntradas">R$ 0</div>
+                        <div class="card-sub">Saídas <strong id="bkAbertoSaidas">R$ 0</strong> · Saldo real <strong id="bkAbertoSaldo">R$ 0</strong></div>
+                    </div>
+                </div>
             </div>
             <div class="box" style="border-color:rgba(52,152,219,0.45)">
                 <h2 style="color:#7ec8ff">Caixa do Banco (Digital / PIX / Cartões)</h2>
@@ -2350,29 +2386,29 @@
     <div id="barraCompletarTexto" class="barra-completar" hidden></div>
 
     <!-- Lógica: config → storage → ui → auth → os → nuvem → caixa → comissoes → app -->
-    <script src="js/config.js?v=135"></script>
-    <script src="js/storage.js?v=135"></script>
-    <script src="js/ui.js?v=135"></script>
-    <script src="js/login-regras.js?v=135"></script>
-    <script src="js/permissoes-regras.js?v=135"></script>
-    <script src="js/assinatura-regras.js?v=135"></script>
-    <script src="js/auth.js?v=135"></script>
-    <script src="js/comissao-regras.js?v=135"></script>
-    <script src="js/estoque-regras.js?v=135"></script>
-    <script src="js/os.js?v=135"></script>
-    <script src="js/cota-regras.js?v=135"></script>
-    <script src="js/nuvem.js?v=135"></script>
-    <script src="js/caixa-sync.js?v=135"></script>
-    <script src="js/caixa-estorno.js?v=135"></script>
-    <script src="js/caixa-totais.js?v=135"></script>
-    <script src="js/desconto-mes.js?v=135"></script>
-    <script src="js/estorno-tela.js?v=135"></script>
-    <script src="js/caixa.js?v=135"></script>
-    <script src="js/comissoes.js?v=135"></script>
-    <script src="js/app.js?v=135"></script>
-    <script src="js/func-ponto.js?v=135"></script>
-    <script src="js/perfil-cliente.js?v=135"></script>
-    <script src="js/navegacao.js?v=135"></script>
+    <script src="js/config.js?v=136"></script>
+    <script src="js/storage.js?v=136"></script>
+    <script src="js/ui.js?v=136"></script>
+    <script src="js/login-regras.js?v=136"></script>
+    <script src="js/permissoes-regras.js?v=136"></script>
+    <script src="js/assinatura-regras.js?v=136"></script>
+    <script src="js/auth.js?v=136"></script>
+    <script src="js/comissao-regras.js?v=136"></script>
+    <script src="js/estoque-regras.js?v=136"></script>
+    <script src="js/os.js?v=136"></script>
+    <script src="js/cota-regras.js?v=136"></script>
+    <script src="js/nuvem.js?v=136"></script>
+    <script src="js/caixa-sync.js?v=136"></script>
+    <script src="js/caixa-estorno.js?v=136"></script>
+    <script src="js/caixa-totais.js?v=136"></script>
+    <script src="js/desconto-mes.js?v=136"></script>
+    <script src="js/estorno-tela.js?v=136"></script>
+    <script src="js/caixa.js?v=136"></script>
+    <script src="js/comissoes.js?v=136"></script>
+    <script src="js/app.js?v=136"></script>
+    <script src="js/func-ponto.js?v=136"></script>
+    <script src="js/perfil-cliente.js?v=136"></script>
+    <script src="js/navegacao.js?v=136"></script>
 </body>
 </html>
 

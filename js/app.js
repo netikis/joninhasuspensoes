@@ -1861,8 +1861,13 @@ function atualizarKPIs(db) {
     var pendentes = { length: contasKpi.qtd };
     setTxt('kpiInicioEntradas', moeda(entradas));
     setTxt('kpiInicioSaidas', moeda(saidas));
+    var diaIniKpi = iniMesKpi.slice(8, 10) + '/' + iniMesKpi.slice(5, 7);
+    setTxt('kpiInicioEntradasRotulo', 'Entradas do mês');
+    setTxt('kpiInicioSaidasRotulo', 'Saídas do mês');
+    setTxt('kpiInicioEntradasSub', diaIniKpi + ' até hoje');
+    setTxt('kpiInicioSaidasSub', diaIniKpi + ' até hoje · clique para ver');
     var mesNomeKpi = (typeof rotuloMesYm === 'function') ? rotuloMesYm(hojeKpi.slice(0, 7)) : hojeKpi.slice(0, 7);
-    var txtDesde = 'Entradas e saídas de ' + mesNomeKpi + ' (dia 01 até hoje). Saldo em caixa: dinheiro real.';
+    var txtDesde = 'Entradas do mês — ' + diaIniKpi + ' até hoje. Saídas do mês — ' + diaIniKpi + ' até hoje. Saldo em caixa: saldo real.';
     if (mesKpi && mesKpi.sangrias > 0) {
         txtDesde += ' Sangria deste mês: ' + moeda(mesKpi.sangrias) + '.';
     }

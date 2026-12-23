@@ -1,5 +1,5 @@
 /* Joninha Suspensões — PWA com atualização automática (PC + celular) */
-var CACHE = 'joninha-suspensoes-v135';
+var CACHE = 'joninha-suspensoes-v136';
 var ASSETS = [
   './',
   './index.html',

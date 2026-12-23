@@ -298,6 +298,40 @@ function totaisPainelLista(lista, baseEnt, baseSai, inicial) {
     };
 }
 
+function pintarTotaisAlinhadosCaixa(db, conta) {
+    if (typeof totaisAlinhadosCaixa !== 'function') return null;
+    var hoje = (typeof hojeISO === 'function') ? hojeISO() : new Date().toISOString().slice(0, 10);
+    var al = totaisAlinhadosCaixa(db, hoje);
+    var mes = conta === 'banco' ? al.mes.banco : al.mes.balcao;
+    var aberto = conta === 'banco' ? al.abertoExibir.banco : al.abertoExibir.balcao;
+    var p = conta === 'banco' ? 'bk' : 'cx';
+    var setTxt = function (id, val) {
+        var el = document.getElementById(id);
+        if (el) el.textContent = val;
+    };
+    setTxt(p + 'MesRotulo', al.rotuloMes);
+    setTxt(p + 'AbertoRotulo', al.rotuloAberto);
+    setTxt(p + 'MesEntradas', moeda(mes.entradas));
+    setTxt(p + 'MesSaidas', moeda(mes.saidas));
+    setTxt(p + 'MesSaldo', moeda(mes.saldo));
+    setTxt(p + 'AbertoEntradas', moeda(aberto.entradas));
+    setTxt(p + 'AbertoSaidas', moeda(aberto.saidas));
+    setTxt(p + 'AbertoSaldo', moeda(aberto.saldo));
+    var abertoCurto = al.temFechamentoMes
+        ? ('Período aberto · desde o fechamento de ' + al.dataFechamento)
+        : (al.mesIgualAberto ? 'Período aberto · igual ao mês atual' : 'Período aberto · desde o último fechamento');
+    if (conta === 'banco') {
+        setTxt('bkEntradasSub', abertoCurto);
+        setTxt('bkSaidasSub', abertoCurto);
+        setTxt('bkSaldoSub', 'Saldo real · ' + abertoCurto.toLowerCase());
+    } else {
+        setTxt('cxEntradasSub', abertoCurto);
+        setTxt('cxSaidasSub', abertoCurto);
+        setTxt('cxSaldoSub', 'Saldo real · ' + abertoCurto.toLowerCase());
+    }
+    return al;
+}
+
 function totaisPainelCaixa(db) {
     db = db || ((typeof carregarMain === 'function') ? carregarMain() : carregar());
     var cfg = getCaixaConfig(db);
@@ -1365,6 +1399,7 @@ function renderCaixa() {
     document.getElementById('cxEntradas').textContent = moeda(painelCx.entradas);
     document.getElementById('cxSaidas').textContent = moeda(painelCx.saidas);
     document.getElementById('cxSaldo').textContent = moeda(painelCx.saldo);
+    if (typeof pintarTotaisAlinhadosCaixa === 'function') pintarTotaisAlinhadosCaixa(db, 'balcao');
 
     var of = totaisOficinaPainel(db);
     var elPecas = document.getElementById('cxOfPecas');
@@ -1950,6 +1985,7 @@ function renderCaixaBanco() {
     document.getElementById('bkEntradas').textContent = moeda(painelBk.entradas);
     document.getElementById('bkSaidas').textContent = moeda(painelBk.saidas);
     document.getElementById('bkSaldo').textContent = moeda(painelBk.saldo);
+    if (typeof pintarTotaisAlinhadosCaixa === 'function') pintarTotaisAlinhadosCaixa(db, 'banco');
 
     var tb = document.getElementById('tabelaBanco');
     tb.innerHTML = '';
