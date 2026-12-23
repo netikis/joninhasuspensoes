@@ -900,7 +900,7 @@ function estadoCaixaDoLancamento(idLanc) {
     return null;
 }
 
-function excluirLancamentoCaixaBalcao(idLanc, atendimentoIdHint) {
+function excluirLancamentoCaixaBalcao(idLanc, atendimentoIdHint, motivoInformado) {
     if (typeof recusarAcaoFuncionario === 'function' && recusarAcaoFuncionario('Funcionário não estorna recebimento.')) return false;
     var idEx = String(idLanc || '').trim();
     var pack = estadoCaixaDoLancamento(idEx);
@@ -925,8 +925,13 @@ function excluirLancamentoCaixaBalcao(idLanc, atendimentoIdHint) {
         toast('Lançamento excluído.');
         return true;
     }
-    var motivo = pedirMotivoEstorno('Estornar só este lançamento. Os outros recebimentos da mesma nota ficam.');
-    if (!motivo) return false;
+    var motivo = (typeof motivoEstornoTela === 'function')
+        ? motivoEstornoTela(motivoInformado)
+        : String(motivoInformado || '').trim();
+    if (!motivo) {
+        if (typeof toast === 'function') toast('Informe o motivo para continuar.');
+        return false;
+    }
     var estado = {
         atendimentos: pack.main.atendimentos || [],
         orcamentos: pack.onde === 'interno' ? (pack.caixaDb.orcamentos || []) : (pack.main.orcamentos || []),
@@ -989,6 +994,205 @@ function excluirLancamentoCaixaBalcao(idLanc, atendimentoIdHint) {
     toast('Lançamento estornado. Os outros recebimentos ficaram no caixa.');
     return true;
 }
+
+var _estornoTelaAtual = null;
+
+function acharLancamentoTelaEstorno(idLanc) {
+    var pack = estadoCaixaDoLancamento(idLanc);
+    if (!pack) return null;
+    var lista = 'caixa';
+    var lanc = (pack.caixaDb.caixa || []).find(function (x) { return x && String(x.id) === String(idLanc); });
+    if (!lanc) {
+        lanc = (pack.caixaDb.caixaBanco || []).find(function (x) { return x && String(x.id) === String(idLanc); });
+        lista = 'caixaBanco';
+    }
+    if (!lanc) return null;
+    return { pack: pack, lanc: lanc, lista: lista };
+}
+
+function abrirTelaEstornoLancamento(idLanc, atendimentoIdHint, origem) {
+    if (typeof recusarAcaoFuncionario === 'function' && recusarAcaoFuncionario('Funcionário não estorna recebimento.')) return false;
+    var achado = acharLancamentoTelaEstorno(idLanc);
+    if (!achado) {
+        toast('Não encontrei esse lançamento para excluir.');
+        return false;
+    }
+    var dados = (typeof dadosTelaEstornoLancamento === 'function')
+        ? dadosTelaEstornoLancamento(achado.lanc, {
+            lista: achado.lista,
+            cliente: typeof clienteCaixaFh === 'function' ? clienteCaixaFh(achado.lanc) : '',
+            data: typeof fmtDataLancamento === 'function' ? fmtDataLancamento(achado.lanc) : ''
+        })
+        : {
+            cliente: achado.lanc.clienteNome || achado.lanc.descricao || '—',
+            data: String(achado.lanc.competencia || '').slice(0, 10) || '—',
+            valor: Number(achado.lanc.valor) || 0,
+            forma: achado.lanc.forma || '—',
+            contaRotulo: origem === 'banco' ? 'Banco (PIX / cartões)' : 'Balcão'
+        };
+    _estornoTelaAtual = {
+        id: String(idLanc || ''),
+        atendimentoIdHint: atendimentoIdHint || '',
+        origem: origem === 'banco' ? 'banco' : 'balcao'
+    };
+    var setTxt = function (id, val) {
+        var el = document.getElementById(id);
+        if (el) el.textContent = val;
+    };
+    setTxt('estornoLancCliente', dados.cliente);
+    setTxt('estornoLancData', dados.data);
+    setTxt('estornoLancValor', typeof moeda === 'function' ? moeda(dados.valor) : String(dados.valor));
+    setTxt('estornoLancForma', dados.forma);
+    setTxt('estornoLancConta', dados.contaRotulo);
+    var motivoEl = document.getElementById('estornoLancMotivo');
+    if (motivoEl) motivoEl.value = '';
+    var aviso = document.getElementById('estornoLancAviso');
+    if (aviso) aviso.hidden = true;
+    document.querySelectorAll('.cx-opcoes-wrap.aberto').forEach(function (w) {
+        w.classList.remove('aberto');
+        var btn = w.querySelector('.btn-opcoes-nota');
+        if (btn) btn.setAttribute('aria-expanded', 'false');
+    });
+    var modal = document.getElementById('modalEstornarLancamento');
+    if (modal) modal.classList.add('aberto');
+    if (motivoEl) motivoEl.focus();
+    return true;
+}
+
+function fecharTelaEstornoLancamento() {
+    var modal = document.getElementById('modalEstornarLancamento');
+    if (modal) modal.classList.remove('aberto');
+    _estornoTelaAtual = null;
+}
+
+function confirmarTelaEstornoLancamento() {
+    if (!_estornoTelaAtual) return false;
+    var motivoEl = document.getElementById('estornoLancMotivo');
+    var motivo = (typeof motivoEstornoTela === 'function')
+        ? motivoEstornoTela(motivoEl && motivoEl.value)
+        : String((motivoEl && motivoEl.value) || '').trim();
+    var aviso = document.getElementById('estornoLancAviso');
+    if (!motivo) {
+        if (aviso) aviso.hidden = false;
+        if (typeof toast === 'function') toast('Informe o motivo para continuar.');
+        return false;
+    }
+    if (aviso) aviso.hidden = true;
+    var origem = _estornoTelaAtual.origem;
+    var ok = excluirLancamentoCaixaBalcao(
+        _estornoTelaAtual.id,
+        _estornoTelaAtual.atendimentoIdHint,
+        motivo
+    );
+    if (ok) {
+        fecharTelaEstornoLancamento();
+        if (origem === 'banco' && typeof renderCaixaBanco === 'function') renderCaixaBanco();
+        if (typeof renderCaixa === 'function') renderCaixa();
+        if (typeof atualizarKPIs === 'function') atualizarKPIs(carregarMain());
+    }
+    return ok;
+}
+
+function ligarTelaEstornoLancamento() {
+    var btnOk = document.getElementById('btnEstornarLancamento');
+    var btnCancel = document.getElementById('btnCancelarEstornoLanc');
+    var modal = document.getElementById('modalEstornarLancamento');
+    if (btnOk && !btnOk._ligadoEst) {
+        btnOk._ligadoEst = true;
+        btnOk.addEventListener('click', function () { confirmarTelaEstornoLancamento(); });
+    }
+    if (btnCancel && !btnCancel._ligadoEst) {
+        btnCancel._ligadoEst = true;
+        btnCancel.addEventListener('click', function () { fecharTelaEstornoLancamento(); });
+    }
+    if (modal && !modal._ligadoEst) {
+        modal._ligadoEst = true;
+        modal.addEventListener('click', function (e) {
+            if (e.target === modal) fecharTelaEstornoLancamento();
+        });
+    }
+}
+
+function fecharMenusAcoesCaixa(exceto) {
+    document.querySelectorAll('#tabelaCaixa .cx-opcoes-wrap.aberto, #tabelaBanco .cx-opcoes-wrap.aberto').forEach(function (w) {
+        if (exceto && w === exceto) return;
+        w.classList.remove('aberto');
+        var btn = w.querySelector('.btn-opcoes-nota');
+        if (btn) btn.setAttribute('aria-expanded', 'false');
+        limparPosicaoMenuAcoesCaixa(w);
+    });
+}
+
+function limparPosicaoMenuAcoesCaixa(wrap) {
+    var menu = wrap && wrap.querySelector('.cx-opcoes-menu');
+    if (!menu) return;
+    menu.style.position = '';
+    menu.style.left = '';
+    menu.style.right = '';
+    menu.style.top = '';
+    menu.style.bottom = '';
+    menu.style.zIndex = '';
+}
+
+function posicionarMenuAcoesCaixa(wrap) {
+    var btn = wrap && wrap.querySelector('.btn-acoes-caixa');
+    var menu = wrap && wrap.querySelector('.cx-opcoes-menu');
+    if (!btn || !menu) return;
+    var r = btn.getBoundingClientRect();
+    menu.style.position = 'fixed';
+    menu.style.right = 'auto';
+    menu.style.zIndex = '500';
+    var largura = menu.offsetWidth || 168;
+    var altura = menu.offsetHeight || 180;
+    var left = Math.min(window.innerWidth - largura - 8, Math.max(8, r.right - largura));
+    menu.style.left = left + 'px';
+    if (r.bottom + 4 + altura > window.innerHeight - 8) {
+        menu.style.top = Math.max(8, r.top - altura - 4) + 'px';
+        menu.style.bottom = 'auto';
+    } else {
+        menu.style.top = (r.bottom + 4) + 'px';
+        menu.style.bottom = 'auto';
+    }
+}
+
+function ligarMenuAcoesCaixa() {
+    if (document._menuAcoesCaixaLigado) return;
+    document._menuAcoesCaixaLigado = true;
+    document.addEventListener('click', function (e) {
+        var btn = e.target.closest('#tabelaCaixa .btn-acoes-caixa, #tabelaBanco .btn-acoes-caixa');
+        if (btn) {
+            e.preventDefault();
+            e.stopPropagation();
+            var wrap = btn.closest('.cx-opcoes-wrap');
+            var abrir = wrap && !wrap.classList.contains('aberto');
+            document.querySelectorAll('#tabelaCaixa .cx-opcoes-wrap, #tabelaBanco .cx-opcoes-wrap').forEach(function (w) {
+                if (w !== wrap) limparPosicaoMenuAcoesCaixa(w);
+            });
+            fecharMenusAcoesCaixa(wrap);
+            document.querySelectorAll('.cx-opcoes-wrap.aberto').forEach(function (w) {
+                if (w !== wrap) {
+                    w.classList.remove('aberto');
+                    var b = w.querySelector('.btn-opcoes-nota');
+                    if (b) b.setAttribute('aria-expanded', 'false');
+                }
+            });
+            if (wrap) {
+                wrap.classList.toggle('aberto', !!abrir);
+                btn.setAttribute('aria-expanded', abrir ? 'true' : 'false');
+                if (abrir) posicionarMenuAcoesCaixa(wrap);
+                else limparPosicaoMenuAcoesCaixa(wrap);
+            }
+            return;
+        }
+        if (!e.target.closest('#tabelaCaixa .cx-opcoes-wrap, #tabelaBanco .cx-opcoes-wrap')) {
+            document.querySelectorAll('#tabelaCaixa .cx-opcoes-wrap, #tabelaBanco .cx-opcoes-wrap').forEach(limparPosicaoMenuAcoesCaixa);
+            fecharMenusAcoesCaixa();
+        }
+    }, true);
+}
+
+ligarTelaEstornoLancamento();
+ligarMenuAcoesCaixa();
 
 function cancelarOsRecebidaComEstorno(id, motivo) {
     if (typeof recusarAcaoFuncionario === 'function' && recusarAcaoFuncionario('Funcionário não estorna recebimento.')) return false;
@@ -1278,24 +1482,14 @@ function renderCaixa() {
         bEx.setAttribute('data-ex', String(x.id || ''));
         if (x.atendimentoId) bEx.setAttribute('data-ex-at', String(x.atendimentoId));
         wrap.appendChild(bEx);
-        acoesCell.appendChild(compactarAcoesOpcoesNota(wrap));
+        acoesCell.appendChild(compactarAcoesCaixa(wrap));
         tb.appendChild(tr);
     });
 
     if (!tb._cxClickLigado) {
         tb._cxClickLigado = true;
         tb.addEventListener('click', function (e) {
-            var opt = e.target.closest('.btn-opcoes-nota');
-            if (opt) {
-                e.preventDefault();
-                e.stopPropagation();
-                var wrapOp = opt.closest('.cx-opcoes-wrap');
-                document.querySelectorAll('.cx-opcoes-wrap.aberto').forEach(function (w) {
-                    if (w !== wrapOp) w.classList.remove('aberto');
-                });
-                if (wrapOp) wrapOp.classList.toggle('aberto');
-                return;
-            }
+            if (e.target.closest('.btn-opcoes-nota')) return;
             if (tratarCliqueAcoesDocumentoCaixa(e)) return;
             var tdData = e.target.closest('[data-cx-data-lanc]');
             if (tdData && tdData.getAttribute('data-cx-data-lanc')) {
@@ -1330,15 +1524,11 @@ function renderCaixa() {
             if (bEx) {
                 e.preventDefault();
                 e.stopPropagation();
-                if (!confirm('Excluir este lançamento do caixa / balcão?')) return;
-                var ok = excluirLancamentoCaixaBalcao(
+                abrirTelaEstornoLancamento(
                     bEx.getAttribute('data-ex'),
-                    bEx.getAttribute('data-ex-at')
+                    bEx.getAttribute('data-ex-at'),
+                    'balcao'
                 );
-                if (ok) {
-                    renderCaixa();
-                    atualizarKPIs(carregarMain());
-                }
             }
         });
     }
@@ -1508,6 +1698,25 @@ function appendBtnIconeCaixa(wrap, cls, emoji, texto, attr, valor, title) {
 }
 
 /** Imprimir / PDF / Assinar / Excluir dentro da engrenagem. */
+function compactarAcoesCaixa(wrap) {
+    var box = document.createElement('div');
+    box.className = 'cx-opcoes-wrap';
+    var btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'btn btn-secondary btn-opcoes-nota btn-acoes-caixa';
+    btn.setAttribute('title', 'AÇÕES');
+    btn.setAttribute('aria-label', 'AÇÕES');
+    btn.setAttribute('aria-haspopup', 'true');
+    btn.setAttribute('aria-expanded', 'false');
+    btn.innerHTML = '<span class="cx-acao-ico">⚙️</span><span class="cx-acoes-rotulo">AÇÕES</span>';
+    var menu = document.createElement('div');
+    menu.className = 'cx-opcoes-menu';
+    while (wrap.firstChild) menu.appendChild(wrap.firstChild);
+    box.appendChild(btn);
+    box.appendChild(menu);
+    return box;
+}
+
 function compactarAcoesOpcoesNota(wrap) {
     var box = document.createElement('div');
     box.className = 'cx-opcoes-wrap';
@@ -1814,23 +2023,13 @@ function renderCaixaBanco() {
         bEx.setAttribute('data-ex', String(x.id || ''));
         if (x.atendimentoId) bEx.setAttribute('data-ex-at', String(x.atendimentoId));
         wrap.appendChild(bEx);
-        acoesCell.appendChild(compactarAcoesOpcoesNota(wrap));
+        acoesCell.appendChild(compactarAcoesCaixa(wrap));
         tb.appendChild(tr);
     });
     if (!tb._bkClickLigado) {
         tb._bkClickLigado = true;
         tb.addEventListener('click', function (e) {
-            var opt = e.target.closest('.btn-opcoes-nota');
-            if (opt) {
-                e.preventDefault();
-                e.stopPropagation();
-                var wrapOp = opt.closest('.cx-opcoes-wrap');
-                document.querySelectorAll('.cx-opcoes-wrap.aberto').forEach(function (w) {
-                    if (w !== wrapOp) w.classList.remove('aberto');
-                });
-                if (wrapOp) wrapOp.classList.toggle('aberto');
-                return;
-            }
+            if (e.target.closest('.btn-opcoes-nota')) return;
             if (tratarCliqueAcoesDocumentoCaixa(e)) return;
             var tdDataBk = e.target.closest('[data-cx-data-lanc]');
             if (tdDataBk && tdDataBk.getAttribute('data-cx-data-lanc')) {
@@ -1860,16 +2059,11 @@ function renderCaixaBanco() {
             if (!b) return;
             e.preventDefault();
             e.stopPropagation();
-            if (!confirm('Excluir lançamento do caixa do banco (PIX / cartões)?')) return;
-            var ok = excluirLancamentoCaixaBalcao(
+            abrirTelaEstornoLancamento(
                 b.getAttribute('data-ex'),
-                b.getAttribute('data-ex-at')
+                b.getAttribute('data-ex-at'),
+                'banco'
             );
-            if (ok) {
-                renderCaixaBanco();
-                renderCaixa();
-                atualizarKPIs(carregarMain());
-            }
         });
     }
 }

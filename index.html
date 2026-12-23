@@ -31,9 +31,9 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="css/app.css?v=134">
-    <link rel="stylesheet" href="css/tema-m3.css?v=134">
-    <link rel="stylesheet" href="css/telas.css?v=134">
+    <link rel="stylesheet" href="css/app.css?v=135">
+    <link rel="stylesheet" href="css/tema-m3.css?v=135">
+    <link rel="stylesheet" href="css/telas.css?v=135">
 </head>
 <body class="aguardando-login">
     <div class="tela-login" id="telaLogin">
@@ -2313,6 +2313,27 @@
         </div>
     </div>
 
+    <div class="modal-overlay" id="modalEstornarLancamento">
+        <div class="modal-box" style="width:min(480px,100%)">
+            <h3>Estornar lançamento</h3>
+            <p class="hint">Só este lançamento sai do caixa. Os outros recebimentos da mesma nota ficam.</p>
+            <div class="estorno-lanc-dados">
+                <p><strong>Cliente:</strong> <span id="estornoLancCliente">—</span></p>
+                <p><strong>Data:</strong> <span id="estornoLancData">—</span></p>
+                <p><strong>Valor:</strong> <span id="estornoLancValor">—</span></p>
+                <p><strong>Forma:</strong> <span id="estornoLancForma">—</span></p>
+                <p><strong>Conta:</strong> <span id="estornoLancConta">—</span></p>
+            </div>
+            <label for="estornoLancMotivo">Motivo (obrigatório)</label>
+            <textarea id="estornoLancMotivo" rows="3" placeholder="Informe o motivo do estorno"></textarea>
+            <p class="hint" id="estornoLancAviso" hidden>Informe o motivo para continuar.</p>
+            <div class="modal-acoes" style="flex-direction:column;gap:8px;margin-top:12px">
+                <button type="button" class="btn btn-danger" id="btnEstornarLancamento" style="width:100%">Estornar lançamento</button>
+                <button type="button" class="btn btn-secondary" id="btnCancelarEstornoLanc" style="width:100%">Cancelar</button>
+            </div>
+        </div>
+    </div>
+
     <div class="modal-overlay" id="modalVerFuncionario">
         <div class="modal-box">
             <h3 id="modalVerFuncTitulo">Funcionário</h3>
@@ -2329,28 +2350,29 @@
     <div id="barraCompletarTexto" class="barra-completar" hidden></div>
 
     <!-- Lógica: config → storage → ui → auth → os → nuvem → caixa → comissoes → app -->
-    <script src="js/config.js?v=134"></script>
-    <script src="js/storage.js?v=134"></script>
-    <script src="js/ui.js?v=134"></script>
-    <script src="js/login-regras.js?v=134"></script>
-    <script src="js/permissoes-regras.js?v=134"></script>
-    <script src="js/assinatura-regras.js?v=134"></script>
-    <script src="js/auth.js?v=134"></script>
-    <script src="js/comissao-regras.js?v=134"></script>
-    <script src="js/estoque-regras.js?v=134"></script>
-    <script src="js/os.js?v=134"></script>
-    <script src="js/cota-regras.js?v=134"></script>
-    <script src="js/nuvem.js?v=134"></script>
-    <script src="js/caixa-sync.js?v=134"></script>
-    <script src="js/caixa-estorno.js?v=134"></script>
-    <script src="js/caixa-totais.js?v=134"></script>
-    <script src="js/desconto-mes.js?v=134"></script>
-    <script src="js/caixa.js?v=134"></script>
-    <script src="js/comissoes.js?v=134"></script>
-    <script src="js/app.js?v=134"></script>
-    <script src="js/func-ponto.js?v=134"></script>
-    <script src="js/perfil-cliente.js?v=134"></script>
-    <script src="js/navegacao.js?v=134"></script>
+    <script src="js/config.js?v=135"></script>
+    <script src="js/storage.js?v=135"></script>
+    <script src="js/ui.js?v=135"></script>
+    <script src="js/login-regras.js?v=135"></script>
+    <script src="js/permissoes-regras.js?v=135"></script>
+    <script src="js/assinatura-regras.js?v=135"></script>
+    <script src="js/auth.js?v=135"></script>
+    <script src="js/comissao-regras.js?v=135"></script>
+    <script src="js/estoque-regras.js?v=135"></script>
+    <script src="js/os.js?v=135"></script>
+    <script src="js/cota-regras.js?v=135"></script>
+    <script src="js/nuvem.js?v=135"></script>
+    <script src="js/caixa-sync.js?v=135"></script>
+    <script src="js/caixa-estorno.js?v=135"></script>
+    <script src="js/caixa-totais.js?v=135"></script>
+    <script src="js/desconto-mes.js?v=135"></script>
+    <script src="js/estorno-tela.js?v=135"></script>
+    <script src="js/caixa.js?v=135"></script>
+    <script src="js/comissoes.js?v=135"></script>
+    <script src="js/app.js?v=135"></script>
+    <script src="js/func-ponto.js?v=135"></script>
+    <script src="js/perfil-cliente.js?v=135"></script>
+    <script src="js/navegacao.js?v=135"></script>
 </body>
 </html>
 

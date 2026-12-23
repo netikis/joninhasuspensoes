@@ -472,6 +472,48 @@
             white-space: nowrap;
             width: 52px;
         }
+        .btn-acoes-caixa {
+            width: auto !important;
+            min-width: 78px !important;
+            height: 40px !important;
+            min-height: 40px !important;
+            padding: 0 10px !important;
+            border-radius: 10px !important;
+            display: inline-flex !important;
+            align-items: center;
+            justify-content: center;
+            gap: 4px;
+            pointer-events: auto;
+            cursor: pointer;
+        }
+        .btn-acoes-caixa .cx-acoes-rotulo {
+            font-size: 0.72rem;
+            font-weight: 800;
+            letter-spacing: 0.02em;
+        }
+        .table-wrap:has(.cx-opcoes-wrap.aberto),
+        .tbl-wrap:has(.cx-opcoes-wrap.aberto) {
+            overflow: visible;
+        }
+        .estorno-lanc-dados p {
+            margin: 0 0 6px;
+            font-weight: 600;
+            color: #fff;
+        }
+        #modalEstornarLancamento label {
+            color: #fff;
+            font-weight: 700;
+        }
+        #estornoLancMotivo {
+            width: 100%;
+            margin-top: 6px;
+            min-height: 72px;
+        }
+        #estornoLancAviso {
+            color: #ff8a80;
+            font-weight: 800;
+            margin-top: 8px;
+        }
 
         .topbar h1 {
             font-family: 'Barlow Condensed', sans-serif;
